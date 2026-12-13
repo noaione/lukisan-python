@@ -40,7 +40,7 @@ jhm17 = { version = "0.1.1", default-features = false, features = [
 ] }
 
 # PNG; `zlib-rs` is measurably faster and smaller than the miniz_oxide default
-png = { git = "https://github.com/image-rs/image-png.git", rev = "b2f10c6a7e3127d4aaf231f3eae731a33e6eb0bc", default-features = false, features = [
+png = { git = "https://github.com/image-rs/image-png.git", rev = "6f79aaacd121e63c31290917a93052df807c29ac", default-features = false, features = [
     "zlib-rs"
 ] }
 
@@ -63,7 +63,7 @@ maroontree = { version = "0.1.18", default-features = false, features = [
     "avx",
     "neon",
 ] }
-yuv = { version = "0.8.21", default-features = false, features = [
+yuv = { version = "0.8.22", default-features = false, features = [
     "avx",
     "sse",
     "rdm",

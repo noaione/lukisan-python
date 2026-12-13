@@ -439,7 +439,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 [[package]]
 name = "png"
 version = "0.18.1"
-source = "git+https://github.com/image-rs/image-png.git?rev=b2f10c6a7e3127d4aaf231f3eae731a33e6eb0bc#b2f10c6a7e3127d4aaf231f3eae731a33e6eb0bc"
+source = "git+https://github.com/image-rs/image-png.git?rev=6f79aaacd121e63c31290917a93052df807c29ac#6f79aaacd121e63c31290917a93052df807c29ac"
 dependencies = [
  "bitflags",
  "crc32fast",
@@ -667,9 +667,9 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "yuv"
-version = "0.8.21"
+version = "0.8.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2145858fb536669bf8eef4ddfdd3dee3504239af508c4468705c4dc4d518112"
+checksum = "9ba8997bf61a5e358bc9c30df59c3a2e8463bfde59623ef5805235ca2fc789f4"
 dependencies = [
  "num-traits",
 ]
