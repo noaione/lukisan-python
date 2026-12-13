@@ -65,7 +65,7 @@ def test_avif_rejects_other_data() -> None:
     with pytest.raises(ValueError):
         lukisan.estimate_avif_quality(data, "nope")
     with pytest.raises(ValueError):
-        lukisan.estimate_avif_quality(data, encoder="svt")
+        lukisan.estimate_avif_quality(data, encoder="svt")  # pyrefly: ignore[bad-argument-type] -- intentional
 
 
 @pytest.mark.parametrize("sns_strength", [0, 50, 100])
