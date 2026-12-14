@@ -12,10 +12,12 @@ from typing import TYPE_CHECKING, Any
 
 from lukisan._lukisan import encode_jpeg as _encode_jpeg
 from lukisan._lukisan import estimate_jpeg_quality as _estimate_jpeg_quality
+from lukisan._lukisan import estimate_jpeg_quality_path as _estimate_jpeg_quality_path
 from lukisan._util import native, resolve
 from lukisan.enums import ChromaSubsampling, DensityUnit, JpegPixelFormat
 
 if TYPE_CHECKING:
+    import os
     from collections.abc import Sequence
 
 __all__ = ["JpegOptions", "JpegQualityEstimate", "encode", "estimate_jpeg_quality"]
@@ -151,14 +153,18 @@ class JpegQualityEstimate:
     """
 
 
-def estimate_jpeg_quality(data: bytes) -> JpegQualityEstimate:
+def estimate_jpeg_quality(data: bytes | str | os.PathLike[str]) -> JpegQualityEstimate:
     """Estimates the quality of an existing JPEG from its quantization tables.
 
-    Only the headers are read. Tables written by jpegli (YCbCr or XYB) give back the exact
+    `data` is the file's bytes or a filesystem path (`str` or `os.PathLike`); a path is
+    read in Rust, so the file never passes through a Python buffer. Bytes are always
+    content. Only the headers are read. Tables written by jpegli (YCbCr or XYB) give back the exact
     quality and distance; a preset scaled the libjpeg way or by jpegli (`std_quant`, `quant_table`)
     gives the quality; anything else (cameras,
     Photoshop, `wasserstein_quant`) is reported as `"unknown"` with an ImageMagick-style
     guess of the quality, taken from the table sum.
-    Raises `ValueError` when `data` is not a JPEG.
+    Raises `ValueError` when `data` is not a JPEG and `OSError` when a path cannot be read.
     """
-    return JpegQualityEstimate(*_estimate_jpeg_quality(data))
+    if isinstance(data, bytes):
+        return JpegQualityEstimate(*_estimate_jpeg_quality(data))
+    return JpegQualityEstimate(*_estimate_jpeg_quality_path(data))

@@ -6,6 +6,10 @@
 //! Anything else (cameras, Photoshop, wasserstein_quant) is reported as
 //! unknown with an ImageMagick-style guess of the quality.
 
+use std::fs::File;
+use std::io::{self, BufRead, BufReader};
+use std::path::Path;
+
 use crate::error::JpegError;
 use crate::ffi;
 use crate::jpegli_tables::{
@@ -173,6 +177,87 @@ pub fn estimate_quality(data: &[u8]) -> Result<QualityEstimate, JpegError> {
     let mut estimate = estimate_from_tables(&header)?;
     estimate.xyb |= header.xyb_icc;
     Ok(estimate)
+}
+
+/// Estimates the quality of a JPEG file, reading only the marker segments in front of the first scan.
+pub fn estimate_quality_file(path: &Path) -> Result<QualityEstimate, JpegError> {
+    let file = File::open(path)?;
+    let mut reader = BufReader::new(file);
+    let header = read_header(&mut reader)?;
+    estimate_quality(&header)
+}
+
+/// Reads bytes until EOF or until `buffer` is full, retrying interrupted reads.
+fn read_up_to(reader: &mut impl BufRead, buffer: &mut [u8]) -> io::Result<usize> {
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match reader.read(&mut buffer[filled..]) {
+            Ok(0) => break,
+            Ok(read) => filled += read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(filled)
+}
+
+/// Reads one byte, or `None` at EOF.
+fn read_byte(reader: &mut impl BufRead) -> io::Result<Option<u8>> {
+    let mut byte = [0u8; 1];
+    Ok((read_up_to(reader, &mut byte)? == 1).then_some(byte[0]))
+}
+
+/// Copies every marker segment in front of the first scan, stopping at SOS or EOI.
+///
+/// A truncated segment is copied up to the length field so `parse` reports it the
+/// same way it would for an in-memory file, without reading the image data.
+fn read_header(reader: &mut impl BufRead) -> io::Result<Vec<u8>> {
+    let mut header = Vec::new();
+    let mut soi = [0u8; 2];
+    let read = read_up_to(reader, &mut soi)?;
+    header.extend_from_slice(&soi[..read]);
+    if read < 2 || soi != [0xFF, 0xD8] {
+        return Ok(header);
+    }
+    while let Some(byte) = read_byte(reader)? {
+        header.push(byte);
+        if byte != 0xFF {
+            break;
+        }
+        let marker = loop {
+            let Some(next) = read_byte(reader)? else {
+                return Ok(header);
+            };
+            header.push(next);
+            if next != 0xFF {
+                break next;
+            }
+        };
+        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if marker == 0xD9 || marker == 0xDA {
+            break;
+        }
+        let mut length = [0u8; 2];
+        let read = read_up_to(reader, &mut length)?;
+        header.extend_from_slice(&length[..read]);
+        if read < 2 {
+            break;
+        }
+        let length = usize::from(u16::from_be_bytes(length));
+        if length < 2 {
+            break;
+        }
+        let start = header.len();
+        header.resize(start + length - 2, 0);
+        let read = read_up_to(reader, &mut header[start..])?;
+        if read < length - 2 {
+            header.truncate(start);
+            break;
+        }
+    }
+    Ok(header)
 }
 
 fn estimate_from_tables(header: &Header) -> Result<QualityEstimate, JpegError> {

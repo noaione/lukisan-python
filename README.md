@@ -258,7 +258,9 @@ transcoded = lukisan.transcode_jpeg_lossless(jpeg_bytes, jpeg_reconstruction=Tru
   lossy RGB-to-YCbCr conversion with `convert_rgb=True`.
 - **`estimate_jpeg_quality(data)`:** Reads a JPEG's quantization tables and
   returns the quality (and jpegli distance) that produced them; tables from other
-  tools come back as `"unknown"` with a guessed quality.
+  tools come back as `"unknown"` with a guessed quality. Pass a path instead of
+  bytes to have Rust read only the header segments. `estimate_webp_quality` and
+  `estimate_avif_quality` take paths the same way.
 - Both take an options object (`PngOptimizeOptions` / `JpegOptimizeOptions`)
   or keyword arguments, like the encoders.
 

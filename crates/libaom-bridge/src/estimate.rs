@@ -2,6 +2,11 @@
 //!
 //! Only headers are parsed: the ISO BMFF boxes down to the primary item, then the sequence header and the first frame
 //! header up to `base_q_idx` (AV1 spec 5.5, 5.9.2, 5.9.15 and 5.9.12). Nothing is decoded.
+//! File inputs seek to the item extents and read OBUs until the frame header, so tile data stays on disk.
+
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
 
 use crate::isobmff::Bits;
 use crate::{AomError, Tune, quality_to_quantizer};
@@ -84,6 +89,23 @@ fn take(data: &mut &[u8], size: usize) -> Result<u64, AomError> {
 fn primary_item(file: &[u8]) -> Result<Vec<u8>, AomError> {
     let top = boxes(file)?;
     let meta = find(&top, b"meta").ok_or_else(|| stream_error("not an AVIF: no meta box"))?;
+    let mut item = Vec::new();
+    for (start, length) in primary_item_extents(meta)? {
+        let start = usize::try_from(start).map_err(|_| stream_error("bad extent"))?;
+        let length = usize::try_from(length).map_err(|_| stream_error("bad extent"))?;
+        let end = start
+            .checked_add(length)
+            .ok_or_else(|| stream_error("bad extent"))?;
+        item.extend_from_slice(
+            file.get(start..end)
+                .ok_or_else(|| stream_error("extent outside the file"))?,
+        );
+    }
+    Ok(item)
+}
+
+/// The absolute `(offset, length)` extents of the primary item, read through `pitm` and `iloc`.
+fn primary_item_extents(meta: &[u8]) -> Result<Vec<(u64, u64)>, AomError> {
     let inner = boxes(
         meta.get(4..)
             .ok_or_else(|| stream_error("truncated meta box"))?,
@@ -109,7 +131,7 @@ fn primary_item(file: &[u8]) -> Result<Vec<u8>, AomError> {
         take(&mut iloc, 2)?; // data reference index
         let base = take(&mut iloc, base_size)?;
         let extents = take(&mut iloc, 2)?;
-        let mut item = Vec::new();
+        let mut spans = Vec::new();
         for _ in 0..extents {
             if version != 0 {
                 take(&mut iloc, index_size)?;
@@ -122,17 +144,13 @@ fn primary_item(file: &[u8]) -> Result<Vec<u8>, AomError> {
             if method != 0 {
                 return Err(stream_error("the primary item is not stored in mdat"));
             }
-            let start = usize::try_from(base + offset).map_err(|_| stream_error("bad extent"))?;
-            let end = start
-                .checked_add(length as usize)
+            let start = base
+                .checked_add(offset)
                 .ok_or_else(|| stream_error("bad extent"))?;
-            item.extend_from_slice(
-                file.get(start..end)
-                    .ok_or_else(|| stream_error("extent outside the file"))?,
-            );
+            spans.push((start, length));
         }
         if id == wanted {
-            return Ok(item);
+            return Ok(spans);
         }
     }
     Err(stream_error("primary item has no location"))
@@ -377,50 +395,204 @@ fn parse_base_q_idx(seq: &Sequence, payload: &[u8], extension: u8) -> Result<u8,
 /// Estimates how an AVIF file was quantized. `tune` picks libavif's quality curve (`Iq` has its own).
 pub fn estimate_avif(data: &[u8], tune: Option<Tune>) -> Result<AvifEstimate, AomError> {
     let item = primary_item(data)?;
+    estimate_item(&mut std::io::Cursor::new(item), tune)
+}
+
+/// Estimates how an AVIF file on disk was quantized, seeking to the primary item's extents.
+pub fn estimate_avif_file(path: &Path, tune: Option<Tune>) -> Result<AvifEstimate, AomError> {
+    let mut file = File::open(path)?;
+    let meta = read_meta(&mut file)?;
+    let spans = primary_item_extents(&meta)?;
+    let mut reader = ExtentReader {
+        file: &mut file,
+        spans: spans.into_iter(),
+        remaining: 0,
+    };
+    estimate_item(&mut reader, tune)
+}
+
+/// Reads the `meta` box payload without loading the rest of the file.
+fn read_meta(file: &mut File) -> Result<Vec<u8>, AomError> {
+    let length = file.metadata()?.len();
+    let mut at = 0u64;
+    while at < length {
+        file.seek(SeekFrom::Start(at))?;
+        let mut header = [0u8; 8];
+        read_fully(file, &mut header, "truncated box")?;
+        let size = u64::from(u32::from_be_bytes(header[..4].try_into().unwrap()));
+        let kind = &header[4..];
+        let (header_size, size) = match size {
+            0 => (8u64, length - at),
+            1 => {
+                let mut large = [0u8; 8];
+                read_fully(file, &mut large, "truncated box")?;
+                (16u64, u64::from_be_bytes(large))
+            }
+            size => (8u64, size),
+        };
+        let end = at
+            .checked_add(size)
+            .filter(|&end| end <= length && size >= header_size)
+            .ok_or_else(|| stream_error("truncated box"))?;
+        if kind == b"meta".as_slice() {
+            let payload =
+                usize::try_from(size - header_size).map_err(|_| stream_error("box too large"))?;
+            let mut meta = vec![0u8; payload];
+            file.seek(SeekFrom::Start(at + header_size))?;
+            read_fully(file, &mut meta, "truncated meta box")?;
+            return Ok(meta);
+        }
+        at = end;
+    }
+    Err(stream_error("not an AVIF: no meta box"))
+}
+
+/// Walks the primary item's extents as one byte stream, seeking between them.
+struct ExtentReader<'a> {
+    file: &'a mut File,
+    spans: std::vec::IntoIter<(u64, u64)>,
+    remaining: u64,
+}
+
+impl Read for ExtentReader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.remaining == 0 {
+                let Some((start, length)) = self.spans.next() else {
+                    return Ok(0);
+                };
+                self.file.seek(SeekFrom::Start(start))?;
+                self.remaining = length;
+                if self.remaining == 0 {
+                    continue;
+                }
+            }
+            let wanted = usize::try_from(self.remaining).unwrap_or(usize::MAX);
+            let take = buffer.len().min(wanted);
+            let read = self.file.read(&mut buffer[..take])?;
+            if read == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "the AVIF item ends before its extent",
+                ));
+            }
+            self.remaining -= read as u64;
+            return Ok(read);
+        }
+    }
+}
+
+/// Reads a whole `buffer`, mapping EOF to the stream error the slice parser would report.
+fn read_fully(
+    reader: &mut impl Read,
+    buffer: &mut [u8],
+    message: &'static str,
+) -> Result<(), AomError> {
+    reader.read_exact(buffer).map_err(|error| {
+        if error.kind() == io::ErrorKind::UnexpectedEof {
+            stream_error(message)
+        } else {
+            AomError::Io {
+                kind: error.kind(),
+                message: error.to_string(),
+            }
+        }
+    })
+}
+
+/// Skips the payload of an OBU the estimator does not use.
+fn skip(reader: &mut impl Read, mut size: usize) -> Result<(), AomError> {
+    let mut buffer = [0u8; 4096];
+    while size > 0 {
+        let chunk = size.min(buffer.len());
+        read_fully(reader, &mut buffer[..chunk], "truncated OBU payload")?;
+        size -= chunk;
+    }
+    Ok(())
+}
+
+/// The frame header sits at the front of a frame OBU; never read the tile data behind it.
+const FRAME_HEADER_CHUNK: usize = 4096;
+/// A header OBU this large means the bitstream is not a still AVIF frame.
+const MAX_HEADER_OBU: usize = 16 * 1024 * 1024;
+
+/// Parses OBUs until the first frame header, which holds `base_q_idx`.
+fn estimate_item(reader: &mut impl Read, tune: Option<Tune>) -> Result<AvifEstimate, AomError> {
     let mut sequence = None;
-    let mut at = 0;
-    while at < item.len() {
-        let header = item[at];
+    loop {
+        let mut header = [0u8; 1];
+        match reader.read(&mut header) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                return Err(stream_error("truncated OBU"));
+            }
+            Err(error) => {
+                return Err(AomError::Io {
+                    kind: error.kind(),
+                    message: error.to_string(),
+                });
+            }
+        }
+        let header = header[0];
         let kind = header >> 3 & 0xF;
         let extension = header >> 2 & 1 == 1;
         if header >> 1 & 1 == 0 {
             return Err(stream_error("an OBU without a size field"));
         }
         let extension_byte = if extension {
-            *item
-                .get(at + 1)
-                .ok_or_else(|| stream_error("truncated OBU"))?
+            let mut byte = [0u8; 1];
+            read_fully(reader, &mut byte, "truncated OBU")?;
+            byte[0]
         } else {
             0
         };
-        at += 1 + usize::from(extension);
-        let (mut size, mut shift) = (0usize, 0);
+        let mut size = 0usize;
+        let mut shift = 0usize;
         loop {
-            let byte = *item
-                .get(at)
-                .ok_or_else(|| stream_error("truncated OBU size"))?;
-            at += 1;
-            size |= usize::from(byte & 0x7F) << shift;
+            let mut byte = [0u8; 1];
+            read_fully(reader, &mut byte, "truncated OBU size")?;
+            size |= usize::from(byte[0] & 0x7F) << shift;
             shift += 7;
-            if byte & 0x80 == 0 || shift > 28 {
+            if byte[0] & 0x80 == 0 || shift > 28 {
                 break;
             }
         }
-        let payload = item
-            .get(at..at.saturating_add(size))
-            .ok_or_else(|| stream_error("truncated OBU payload"))?;
         match kind {
-            1 => sequence = Some(parse_sequence(payload)?),
+            1 => {
+                let end = size.min(MAX_HEADER_OBU);
+                let mut payload = vec![0u8; end];
+                read_fully(reader, &mut payload, "truncated OBU payload")?;
+                sequence = Some(parse_sequence(&payload)?);
+                skip(reader, size - end)?;
+            }
             3 | 6 => {
                 let sequence = sequence
                     .as_ref()
                     .ok_or_else(|| stream_error("a frame before its sequence header"))?;
-                let base_q_idx = parse_base_q_idx(sequence, payload, extension_byte)?;
-                return Ok(summarize(base_q_idx, tune));
+                let mut payload = Vec::new();
+                let mut chunk = FRAME_HEADER_CHUNK;
+                loop {
+                    let end = (payload.len() + chunk).min(size).min(MAX_HEADER_OBU);
+                    let old = payload.len();
+                    payload.resize(end, 0);
+                    read_fully(reader, &mut payload[old..], "truncated OBU payload")?;
+                    match parse_base_q_idx(sequence, &payload, extension_byte) {
+                        Ok(base_q_idx) => return Ok(summarize(base_q_idx, tune)),
+                        Err(AomError::Stream(message))
+                            if message.contains("truncated") && end < size =>
+                        {
+                            if end >= MAX_HEADER_OBU {
+                                return Err(stream_error("the frame header is too large"));
+                            }
+                            chunk = (chunk * 2).min(MAX_HEADER_OBU);
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
             }
-            _ => {}
+            _ => skip(reader, size)?,
         }
-        at += size;
     }
     Err(stream_error("no frame header in the primary item"))
 }

@@ -237,6 +237,18 @@ def test_estimate_jpeg_quality_unknown_and_invalid() -> None:
         lukisan.estimate_jpeg_quality(b"hello")
 
 
+def test_estimate_jpeg_quality_reads_a_path(tmp_path: Path) -> None:
+    # Several APP2 segments force the file reader past a single header chunk.
+    profile = bytes(range(256)) * 1024
+    data = lukisan.encode_jpeg(rgb_image(32, 32), 32, 32, quality=85, icc_profile=profile)
+    path = tmp_path / "image.jpg"
+    path.write_bytes(data)
+    assert lukisan.estimate_jpeg_quality(path) == lukisan.estimate_jpeg_quality(data)
+    assert lukisan.estimate_jpeg_quality(str(path)) == lukisan.estimate_jpeg_quality(data)
+    with pytest.raises(FileNotFoundError):
+        lukisan.estimate_jpeg_quality(tmp_path / "missing.jpg")
+
+
 def test_icc_profile_embedded() -> None:
     profile = bytes(range(256)) * 2
     data = lukisan.encode_jpeg(rgb_image(8, 8), 8, 8, quality=90, icc_profile=profile)

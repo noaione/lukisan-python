@@ -10,7 +10,7 @@ use libwebp_sys as ffi;
 pub use libwebp_sys::{WebPImageHint as ImageHint, WebPPreset as Preset};
 use thiserror::Error;
 
-pub use estimate::{WebpEstimate, estimate_webp};
+pub use estimate::{WebpEstimate, estimate_webp, estimate_webp_file};
 
 /// Largest width or height a WebP image can hold.
 pub const MAX_DIMENSION: usize = 16_383;
@@ -159,6 +159,23 @@ pub enum WebpError {
     Invalid(&'static str),
     #[error("libwebp failed: {0}")]
     Encoder(String),
+    /// Reading a WebP file failed.
+    #[error("{message}")]
+    Io {
+        /// The kind of the underlying `std::io::Error`.
+        kind: std::io::ErrorKind,
+        /// The operating system's message.
+        message: String,
+    },
+}
+
+impl From<std::io::Error> for WebpError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io {
+            kind: error.kind(),
+            message: error.to_string(),
+        }
+    }
 }
 
 /// Version of the compiled libwebp encoder.

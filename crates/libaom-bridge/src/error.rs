@@ -12,6 +12,23 @@ pub enum AomError {
     /// libaom produced a stream the AVIF writer cannot describe.
     #[error("{0}")]
     Stream(String),
+    /// Reading an AVIF file failed.
+    #[error("{message}")]
+    Io {
+        /// The kind of the underlying `std::io::Error`.
+        kind: std::io::ErrorKind,
+        /// The operating system's message.
+        message: String,
+    },
+}
+
+impl From<std::io::Error> for AomError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io {
+            kind: error.kind(),
+            message: error.to_string(),
+        }
+    }
 }
 
 impl AomError {

@@ -1,6 +1,11 @@
 //! Reads the quantizers libwebp chose back out of a lossy WebP file.
 //!
 //! Only the RIFF chunks and the VP8 frame header are parsed (RFC 6386 sections 9 and 19.2); nothing is decoded.
+//! File inputs read just the first partition, so the frame data never enters memory.
+
+use std::fs::File;
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::path::Path;
 
 use crate::WebpError;
 
@@ -119,13 +124,97 @@ fn image_chunk(data: &[u8]) -> Result<([u8; 4], &[u8]), WebpError> {
 pub fn estimate_webp(data: &[u8]) -> Result<WebpEstimate, WebpError> {
     let (kind, chunk) = image_chunk(data)?;
     if &kind == b"VP8L" {
-        return Ok(WebpEstimate {
-            lossless: true,
-            base_q: 0,
-            segment_q: vec![0],
-            quality: None,
-        });
+        Ok(lossless_estimate())
+    } else {
+        estimate_vp8(chunk)
     }
+}
+
+/// Estimates a WebP file, reading the RIFF headers and the VP8 first partition only.
+pub fn estimate_webp_file(path: &Path) -> Result<WebpEstimate, WebpError> {
+    let file = File::open(path)?;
+    let length = file.metadata()?.len();
+    let mut reader = BufReader::new(file);
+    let mut riff = [0u8; 12];
+    read_fully(&mut reader, &mut riff, "not a WebP file")?;
+    if &riff[..4] != b"RIFF" || &riff[8..] != b"WEBP" {
+        return Err(invalid("not a WebP file"));
+    }
+    let mut at = 12u64;
+    loop {
+        if at + 8 > length {
+            return Err(invalid("no image data in the WebP file"));
+        }
+        let mut chunk = [0u8; 8];
+        read_fully(&mut reader, &mut chunk, "no image data in the WebP file")?;
+        at += 8;
+        let kind = &chunk[..4];
+        let size = u64::from(u32::from_le_bytes(chunk[4..].try_into().unwrap()));
+        at.checked_add(size)
+            .filter(|&end| end <= length)
+            .ok_or_else(|| invalid("truncated WebP chunk"))?;
+        if kind == b"VP8L".as_slice() {
+            return Ok(lossless_estimate());
+        }
+        if kind == b"VP8 ".as_slice() {
+            let mut prefix = [0u8; 10];
+            let head = size.min(10);
+            read_fully(
+                &mut reader,
+                &mut prefix[..head as usize],
+                "truncated WebP chunk",
+            )?;
+            if head < 10 {
+                return estimate_vp8(&prefix[..head as usize]);
+            }
+            let partition_size =
+                (u32::from(prefix[0]) | u32::from(prefix[1]) << 8 | u32::from(prefix[2]) << 16)
+                    >> 5;
+            // The estimator stops after the first partition; the rest of the frame is skipped by dropping the reader.
+            let wanted = (10 + u64::from(partition_size)).min(size) as usize;
+            let mut chunk = vec![0u8; wanted];
+            chunk[..10].copy_from_slice(&prefix);
+            read_fully(&mut reader, &mut chunk[10..], "truncated WebP chunk")?;
+            return estimate_vp8(&chunk);
+        }
+        let padded = size + (size & 1);
+        let next = at
+            .checked_add(padded)
+            .filter(|&next| next <= length)
+            .ok_or_else(|| invalid("truncated WebP chunk"))?;
+        reader.seek(SeekFrom::Current(padded as i64))?;
+        at = next;
+    }
+}
+
+fn lossless_estimate() -> WebpEstimate {
+    WebpEstimate {
+        lossless: true,
+        base_q: 0,
+        segment_q: vec![0],
+        quality: None,
+    }
+}
+
+/// Reads a whole `buffer`, mapping EOF to the format error the slice parser would report.
+fn read_fully(
+    reader: &mut impl Read,
+    buffer: &mut [u8],
+    message: &'static str,
+) -> Result<(), WebpError> {
+    reader.read_exact(buffer).map_err(|error| {
+        if error.kind() == io::ErrorKind::UnexpectedEof {
+            invalid(message)
+        } else {
+            WebpError::Io {
+                kind: error.kind(),
+                message: error.to_string(),
+            }
+        }
+    })
+}
+
+fn estimate_vp8(chunk: &[u8]) -> Result<WebpEstimate, WebpError> {
     // 3-byte frame tag, key frame start code, 7 bytes of size, then the first partition.
     if chunk.len() < 10 || chunk[0] & 1 != 0 || chunk[3..6] != [0x9D, 0x01, 0x2A] {
         return Err(invalid("not a VP8 key frame"));

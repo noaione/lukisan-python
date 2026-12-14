@@ -29,7 +29,7 @@ pub use config::{
     optimize_jpeg, quality_to_distance, validate_scan_script,
 };
 pub use error::JpegError;
-pub use quality::{QualityEstimate, estimate_quality};
+pub use quality::{QualityEstimate, estimate_quality, estimate_quality_file};
 pub use quant_tables::{QuantPreset, quant_preset, quant_presets};
 
 /// Version information for the compiled jpegli library.

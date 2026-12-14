@@ -2,7 +2,7 @@
 
 use thiserror::Error;
 
-/// Errors returned while encoding a JPEG with jpegli.
+/// Errors returned while encoding a JPEG with jpegli or reading one back.
 #[derive(Debug, Clone, Error)]
 #[non_exhaustive]
 pub enum JpegError {
@@ -28,4 +28,22 @@ pub enum JpegError {
         /// Human readable message formatted by libjpeg.
         message: String,
     },
+
+    /// Reading a JPEG from a file failed.
+    #[error("{message}")]
+    Io {
+        /// The kind of the underlying `std::io::Error`.
+        kind: std::io::ErrorKind,
+        /// The operating system's message.
+        message: String,
+    },
+}
+
+impl From<std::io::Error> for JpegError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io {
+            kind: error.kind(),
+            message: error.to_string(),
+        }
+    }
 }

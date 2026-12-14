@@ -111,10 +111,15 @@ Reads the quantization tables of an existing JPEG and reports what produced them
 which tells you whether `optimize_jpeg` is all you need or the file is worth
 re-encoding.
 
+`data` may be the file's bytes or a path (`str` or `os.PathLike`). A path is read in
+Rust with buffered reads, so only the marker segments in front of the first scan are
+loaded and the image data never reaches Python. `bytes` is always treated as file
+content; use a `str` or `PathLike` for a path.
+
 ```python
 import lukisan
 
-estimate = lukisan.estimate_jpeg_quality(data)
+estimate = lukisan.estimate_jpeg_quality("photo.jpg")
 print(estimate.quality, estimate.table, estimate.distance)
 ```
 
@@ -128,20 +133,25 @@ print(estimate.quality, estimate.table, estimate.distance)
   `quality` is only an ImageMagick-style guess from the table sum, so treat it
   as a hint. jpegli XYB files are recognised as `"jpegli"`.
 - Only the headers are read, so progressive files work. A file that is not a
-  JPEG raises `ValueError`.
+  JPEG raises `ValueError`; a path that cannot be read raises the matching `OSError`
+  (`FileNotFoundError` for a missing file).
 
 ## AVIF and WebP: `estimate_avif_quality(data)`, `estimate_webp_quality(data)`
 
 The same idea for the other two formats. Neither file stores a quality, so the estimate reads
 the quantizer the encoder chose from the headers and maps it back.
 
+Both accept bytes or a path. Paths are read in Rust: the AVIF reader seeks to the primary
+item and stops at its frame header, and the WebP reader loads only the VP8 first partition,
+so the compressed pixels never pass through a Python buffer.
+
 ```python
 import lukisan
 
-avif = lukisan.estimate_avif_quality(data)
+avif = lukisan.estimate_avif_quality("image.avif")
 print(avif.quality, avif.quality_range, avif.quantizer, avif.base_q_idx)
 
-webp = lukisan.estimate_webp_quality(data)
+webp = lukisan.estimate_webp_quality("image.webp")
 print(webp.quality, webp.lossless, webp.quantizer, webp.segments)
 ```
 
@@ -157,7 +167,8 @@ print(webp.quality, webp.lossless, webp.quantizer, webp.segments)
   macroblock-weighted mean of them, which comes back within about two points for any
   `sns_strength`. `emulate_jpeg_size` and other encoders use another curve and read differently.
 - A lossless WebP has no quantizer: `lossless` is `True` and `quality` is `None`.
-- Only headers are read. Data that is not an AVIF or WebP raises `ValueError`.
+- Only headers are read. Data that is not an AVIF or WebP raises `ValueError`; a path
+  that cannot be read raises the matching `OSError`.
 
 ## When to use which
 

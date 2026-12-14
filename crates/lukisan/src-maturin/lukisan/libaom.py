@@ -9,10 +9,11 @@ values below 2**depth.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from lukisan._lukisan import encode_libaom as _encode_libaom
 from lukisan._lukisan import estimate_avif_quality as _estimate_avif_quality
+from lukisan._lukisan import estimate_avif_quality_path as _estimate_avif_quality_path
 from lukisan._util import native, resolve
 from lukisan.enums import (
     LibaomChroma,
@@ -22,6 +23,9 @@ from lukisan.enums import (
     LibaomTune,
     Orientation,
 )
+
+if TYPE_CHECKING:
+    import os
 
 __all__ = ["AvifQualityEstimate", "LibaomOptions", "encode", "estimate_avif_quality"]
 
@@ -120,13 +124,15 @@ class AvifQualityEstimate:
 
 
 def estimate_avif_quality(
-    data: bytes,
+    data: bytes | str | os.PathLike[str],
     tune: LibaomTune | str = LibaomTune.IQ,
     encoder: Literal["libaom", "maroontree"] = "libaom",
 ) -> AvifQualityEstimate:
     """Estimates the quality of an existing AVIF from its first frame header.
 
-    Only headers are read. `base_q_idx` is exact whatever encoder wrote the file. `quantizer` and
+    `data` is the file's bytes or a filesystem path (`str` or `os.PathLike`); a path is
+    read in Rust, so the file never passes through a Python buffer. Bytes are always
+    content. Only headers are read. `base_q_idx` is exact whatever encoder wrote the file. `quantizer` and
     `quality` invert libaom's index table and libavif's quality curve, so they are exact for libaom
     and libavif output and a guess for encoders with their own mapping (SVT-AV1, rav1e).
     The curve depends on `tune`: libavif uses its own for `"iq"` (lukisan's default) and a linear one
@@ -134,8 +140,12 @@ def estimate_avif_quality(
     `encoder="maroontree"` reads the quality with maroontree's own curve instead, which is exact for
     its output (`tune` is ignored, and `quantizer` stays the nearest libaom one).
     Raises `ValueError` when `data` is not an AVIF this reader understands: grid images, files that
-    keep the image in `idat`, and non-uniform tile spacing.
+    keep the image in `idat`, and non-uniform tile spacing. Raises `OSError` when a path cannot be
+    read.
     """
-    base_q_idx, quantizer, quality_range = _estimate_avif_quality(data, str(encoder), str(tune))
+    if isinstance(data, bytes):
+        base_q_idx, quantizer, quality_range = _estimate_avif_quality(data, str(encoder), str(tune))
+    else:
+        base_q_idx, quantizer, quality_range = _estimate_avif_quality_path(data, str(encoder), str(tune))
     low, high = quality_range
     return AvifQualityEstimate((low + high + 1) // 2, quality_range, quantizer, base_q_idx)

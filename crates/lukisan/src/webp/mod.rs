@@ -14,5 +14,9 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         estimate::estimate_webp_quantizers,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(
+        estimate::estimate_webp_quantizers_path,
+        module
+    )?)?;
     Ok(())
 }

@@ -15,6 +15,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **WebP `estimate_webp_quality`:** reads a lossy WebP's VP8 frame header and returns a
   `WebpQualityEstimate` with the quality, the base quantizer and the per-segment quantizers; lossless
   files report `lossless` and no quality. `libwebp-bridge` exposes `estimate_webp`.
+- **Paths for the quality estimates:** `estimate_jpeg_quality`, `estimate_webp_quality` and
+  `estimate_avif_quality` accept a `str` or `os.PathLike` path as `data`. Rust reads the file
+  directly: the JPEG reader stops at the first scan, the WebP reader loads only the VP8 first
+  partition, and the AVIF reader seeks to the primary item and stops at its frame header, so the
+  compressed pixels never pass through a Python buffer. Missing paths raise the matching `OSError`.
 
 ## [0.0.7] - 2026-12-10
 

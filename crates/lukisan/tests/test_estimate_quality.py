@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from pathlib import Path
 
 import pytest
 from helpers import rgb_image, rgba_image
@@ -99,3 +100,34 @@ def test_webp_lossless_and_alpha_and_invalid() -> None:
         lukisan.estimate_webp_quality(b"hello")
     with pytest.raises(ValueError):
         lukisan.estimate_webp_quality(alpha[:30])
+
+
+def test_estimates_read_a_path(tmp_path: Path) -> None:
+    avif = lukisan.encode_libaom(rgba_image(), 16, 16, format="rgba", quality=60)
+    avif_path = tmp_path / "image.avif"
+    avif_path.write_bytes(avif)
+    assert lukisan.estimate_avif_quality(avif_path) == lukisan.estimate_avif_quality(avif)
+    assert lukisan.estimate_avif_quality(str(avif_path)) == lukisan.estimate_avif_quality(avif)
+
+    webp = lukisan.encode_webp(rgb_image(), 16, 16, quality=75, exif=b"Exif\0\0test", xmp=b"<xmp/>")
+    webp_path = tmp_path / "image.webp"
+    webp_path.write_bytes(webp)
+    assert lukisan.estimate_webp_quality(webp_path) == lukisan.estimate_webp_quality(webp)
+    assert lukisan.estimate_webp_quality(str(webp_path)) == lukisan.estimate_webp_quality(webp)
+
+
+def test_estimate_paths_raise_file_not_found(tmp_path: Path) -> None:
+    missing = tmp_path / "missing"
+    with pytest.raises(FileNotFoundError):
+        lukisan.estimate_avif_quality(missing)
+    with pytest.raises(FileNotFoundError):
+        lukisan.estimate_webp_quality(missing)
+
+
+def test_estimate_paths_still_reject_invalid_files(tmp_path: Path) -> None:
+    path = tmp_path / "image"
+    path.write_bytes(b"hello")
+    with pytest.raises(ValueError):
+        lukisan.estimate_avif_quality(path)
+    with pytest.raises(ValueError):
+        lukisan.estimate_webp_quality(path)

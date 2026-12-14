@@ -12,7 +12,7 @@ mod isobmff;
 
 pub use csc::{Matrix, Sample, SourceFormat};
 pub use error::AomError;
-pub use estimate::{AvifEstimate, estimate_avif};
+pub use estimate::{AvifEstimate, estimate_avif, estimate_avif_file};
 
 use csc::Layout;
 use isobmff::{CodedImage, Colour, Container};

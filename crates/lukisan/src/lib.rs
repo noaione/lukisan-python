@@ -18,6 +18,7 @@ mod optimize;
 mod options;
 mod png;
 mod sample;
+mod source;
 mod tiff;
 mod webp;
 
