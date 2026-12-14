@@ -12,7 +12,10 @@ use tiff::encoder::{
 };
 use tiff::tags::{ResolutionUnit, Tag};
 
-use super::colortype::{GrayAlpha8, GrayAlpha16, GrayAlpha32Float};
+use super::colortype::{
+    CMYKI8, CMYKI16, CMYKI32, GrayAlpha8, GrayAlpha16, GrayAlpha32, GrayAlpha32Float, GrayAlphaI8,
+    GrayAlphaI16, GrayAlphaI32, RGBAI8, RGBAI16, RGBAI32, RGBI8, RGBI16, RGBI32,
+};
 use crate::options;
 
 /// Above this many input bytes the file could outgrow the 32-bit offsets of
@@ -78,7 +81,11 @@ const LEVEL_CHOICES: &[(&str, DeflateLevel)] = &[
 /// Sample storage for the input buffer.
 pub(crate) enum Samples<'a> {
     Eight(&'a [u8]),
+    SignedEight(&'a [i8]),
     Sixteen(&'a [u16]),
+    SignedSixteen(&'a [i16]),
+    ThirtyTwo(&'a [u32]),
+    SignedThirtyTwo(&'a [i32]),
     Float(&'a [f32]),
 }
 
@@ -110,13 +117,14 @@ impl TiffSettings {
                 "option 'level' only applies to compression \"deflate\"",
             ));
         }
-        let predictable = matches!(method, Method::Lzw | Method::Deflate) && bit_depth != 32;
-        let predictor = options::bool_opt(options_dict, "predictor")?.unwrap_or(predictable);
-        if predictor && !predictable {
+        let compressible = matches!(method, Method::Lzw | Method::Deflate);
+        let requested = options::bool_opt(options_dict, "predictor")?;
+        if requested == Some(true) && !compressible {
             return Err(PyValueError::new_err(
                 "option 'predictor' needs lzw or deflate compression and integer samples",
             ));
         }
+        let predictor = requested.unwrap_or(compressible && bit_depth != 32);
         let rows_per_strip = options::u32_opt(options_dict, "rows_per_strip")?;
         if rows_per_strip == Some(0) {
             return Err(PyValueError::new_err(
@@ -181,6 +189,11 @@ impl TiffSettings {
             .ok_or_else(|| PyValueError::new_err("width * height * channels overflows"))
     }
 
+    /// Whether the horizontal predictor is on.
+    pub(crate) fn uses_predictor(&self) -> bool {
+        matches!(self.predictor, Predictor::Horizontal)
+    }
+
     pub(crate) fn encode(
         &self,
         samples: Samples<'_>,
@@ -207,6 +220,14 @@ impl TiffSettings {
                 colortype::RGBA8,
                 colortype::CMYK8
             ),
+            Samples::SignedEight(pixels) => dispatch!(
+                pixels,
+                colortype::GrayI8,
+                GrayAlphaI8,
+                RGBI8,
+                RGBAI8,
+                CMYKI8
+            ),
             Samples::Sixteen(pixels) => dispatch!(
                 pixels,
                 colortype::Gray16,
@@ -214,6 +235,30 @@ impl TiffSettings {
                 colortype::RGB16,
                 colortype::RGBA16,
                 colortype::CMYK16
+            ),
+            Samples::SignedSixteen(pixels) => dispatch!(
+                pixels,
+                colortype::GrayI16,
+                GrayAlphaI16,
+                RGBI16,
+                RGBAI16,
+                CMYKI16
+            ),
+            Samples::ThirtyTwo(pixels) => dispatch!(
+                pixels,
+                colortype::Gray32,
+                GrayAlpha32,
+                colortype::RGB32,
+                colortype::RGBA32,
+                colortype::CMYK32
+            ),
+            Samples::SignedThirtyTwo(pixels) => dispatch!(
+                pixels,
+                colortype::GrayI32,
+                GrayAlphaI32,
+                RGBI32,
+                RGBAI32,
+                CMYKI32
             ),
             Samples::Float(pixels) => dispatch!(
                 pixels,

@@ -1,7 +1,9 @@
 """TIFF encoding through the image-tiff crate.
 
-8-bit input is bytes, 16-bit input is 16-bit samples and bit_depth 32 is float
-samples. Images over 2.5 GiB of raw data are written as BigTIFF automatically.
+8-bit input is a buffer of 8-bit samples, 16-bit input is 16-bit samples and
+32-bit input is float, unsigned integer or signed integer samples; the buffer's
+dtype picks the sample format. Images over 2.5 GiB of raw data are written as
+BigTIFF automatically.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from lukisan.enums import TiffCompression, TiffLevel, TiffPixelFormat
 __all__ = ["TiffOptions", "encode"]
 
 PixelBuffer = Any
-"""Anything exposing the buffer protocol: bytes, array("H"), memoryview or NumPy."""
+"""Anything exposing the buffer protocol: bytes, array("H"), array("h"), array("I"), array("i"), memoryview or NumPy."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -26,7 +28,7 @@ class TiffOptions:
     format: TiffPixelFormat | str = TiffPixelFormat.RGB
     """Interleaved pixel layout of the input buffer."""
     bit_depth: int = 8
-    """Sample depth: 8 (bytes), 16 (16-bit samples) or 32 (float samples)."""
+    """Sample depth: 8, 16 or 32. At 32 the buffer dtype picks float, unsigned or signed."""
     compression: TiffCompression | str = TiffCompression.DEFLATE
     """Lossless compression of the pixels."""
     level: TiffLevel | str | None = None

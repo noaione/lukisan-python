@@ -1,7 +1,7 @@
 //! Reading the layout of a `gambaran.Image`; its pixels arrive through the
 //! buffer protocol like any other input.
 
-use gambaran_dasar::python::{ImageLayout, YuvLayout};
+use gambaran_dasar::python::YuvLayout;
 use pyo3::exceptions::{PyAttributeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -12,15 +12,27 @@ type Layout<'py> = (
     String,
     u8,
     bool,
+    bool,
     Option<Bound<'py, PyBytes>>,
     Option<Bound<'py, PyBytes>>,
 );
 
-/// `(width, height, mode, bit_depth, float, icc_profile, exif)`.
+struct ImageLayout {
+    width: u32,
+    height: u32,
+    mode: String,
+    bit_depth: u8,
+    float: bool,
+    signed: bool,
+    icc_profile: Option<Vec<u8>>,
+    exif: Option<Vec<u8>>,
+}
+
+/// `(width, height, mode, bit_depth, float, signed, icc_profile, exif)`.
 #[pyfunction]
 pub(crate) fn gambaran_layout<'py>(image: &Bound<'py, PyAny>) -> PyResult<Layout<'py>> {
     let py = image.py();
-    let layout: ImageLayout = image.extract().map_err(|error: PyErr| {
+    let layout = extract_layout(image).map_err(|error: PyErr| {
         if error.is_instance_of::<PyAttributeError>(py) {
             PyTypeError::new_err("expected a gambaran.Image")
         } else {
@@ -34,9 +46,42 @@ pub(crate) fn gambaran_layout<'py>(image: &Bound<'py, PyAny>) -> PyResult<Layout
         layout.mode,
         layout.bit_depth,
         layout.float,
+        layout.signed,
         bytes(layout.icc_profile),
         bytes(layout.exif),
     ))
+}
+
+fn extract_layout(image: &Bound<'_, PyAny>) -> PyResult<ImageLayout> {
+    let mode: String = image.getattr("mode")?.extract()?;
+    if !matches!(
+        mode.as_str(),
+        "L" | "I;16"
+            | "I;16S"
+            | "I;32"
+            | "I;32S"
+            | "I"
+            | "F"
+            | "LA"
+            | "RGB"
+            | "RGBA"
+            | "CMYK"
+            | "CMYKA"
+    ) {
+        return Err(PyValueError::new_err(format!(
+            "a {mode} image is not one interleaved buffer; call convert() first"
+        )));
+    }
+    Ok(ImageLayout {
+        width: image.getattr("width")?.extract()?,
+        height: image.getattr("height")?.extract()?,
+        bit_depth: image.getattr("bit_depth")?.extract()?,
+        float: image.getattr("is_float")?.extract()?,
+        signed: matches!(mode.as_str(), "I;16S" | "I;32S" | "I"),
+        mode,
+        icc_profile: image.getattr("icc_profile")?.extract()?,
+        exif: image.getattr("exif")?.extract()?,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

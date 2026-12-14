@@ -543,7 +543,7 @@ lukisan.encode_tiff(pixels, width, height, lukisan.TiffOptions(compression="lzw"
 | Option | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `format` | str | `"rgb"` | `gray`, `graya`, `rgb`, `rgba`, `cmyk`; alpha is not premultiplied |
-| `bit_depth` | int | `8` | 8, 16 or 32 (float samples) |
+| `bit_depth` | int | `8` | 8, 16 or 32; at 32 the buffer dtype picks float32, uint32 or int32 |
 | `compression` | str | `"deflate"` | `none`, `lzw`, `deflate`, `packbits`; all lossless |
 | `level` | str | `"balanced"` | deflate only: `fast`, `balanced`, `best` |
 | `predictor` | bool | on for lzw and deflate | horizontal differencing, integer samples only |
@@ -637,7 +637,7 @@ defaults shown are those of the `default` preset.
 | PNG `bit_depth` | see above; samples must be below `2**bit_depth`, indices below the palette size |
 | TIFF `rows_per_strip` | at least 1 |
 | PNG | width/height non-zero |
-| TIFF `bit_depth` | 8, 16 or 32 |
+| TIFF `bit_depth` | 8, 16 or 32; at 32 the buffer dtype picks float32, uint32 or int32 |
 | TIFF `dpi` | 0.001..=400000 |
 | TIFF | width/height non-zero |
 | WebP `quality` / `alpha_quality` | 0..=100 |

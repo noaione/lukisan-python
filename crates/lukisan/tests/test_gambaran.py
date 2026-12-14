@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 from array import array
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from helpers import rgb_image
@@ -33,25 +33,53 @@ class Picture:
 
     @property
     def channels(self) -> int:
-        return {"L": 1, "F": 1, "LA": 2, "RGB": 3, "RGBA": 4, "CMYK": 4}.get(self.mode, 1)
+        return {
+            "L": 1,
+            "I;16": 1,
+            "I;16S": 1,
+            "I;32": 1,
+            "I;32S": 1,
+            "I": 1,
+            "F": 1,
+            "LA": 2,
+            "RGB": 3,
+            "RGBA": 4,
+            "CMYK": 4,
+        }.get(self.mode, 1)
 
     @property
     def is_float(self) -> bool:
-        return self.bit_depth == 32
+        return self.mode == "F" or (self.mode in ("LA", "RGB", "RGBA", "CMYK", "CMYKA") and self.bit_depth == 32)
 
     def __buffer__(self, flags: int) -> memoryview[Any]:
         view = memoryview(self.data).cast("B")
-        code = "B" if self.bit_depth == 8 else "f" if self.is_float else "H"
+        if self.mode in ("I;16S", "I;32S", "I"):
+            code = "b" if self.bit_depth <= 8 else "h" if self.bit_depth <= 16 else "i"
+        elif self.is_float:
+            code = "f"
+        elif self.bit_depth == 8:
+            code = "B"
+        elif self.bit_depth == 32:
+            code = "I"
+        else:
+            code = "H"
         return view.cast(code, [self.height, self.width, self.channels])
 
 
 def picture(mode: str = "RGB", bit_depth: int = 8, **attributes: Any) -> Picture:
     made = Picture(b"", mode=mode, bit_depth=bit_depth, **attributes)
     samples = made.width * made.height * made.channels
+    signed = mode in ("I;16S", "I;32S", "I")
     if bit_depth == 8:
-        made.data = bytes(index % 256 for index in range(samples))
+        if signed:
+            made.data = array("b", [index % 127 for index in range(samples)])
+        else:
+            made.data = bytes(index % 256 for index in range(samples))
+    elif bit_depth == 32:
+        code = "f" if made.is_float else "i" if signed else "I"
+        made.data = array(code, [0] * samples)
     else:
-        made.data = array("f" if bit_depth == 32 else "H", [0] * samples)
+        made.data = array("h" if signed else "H", [0] * samples)
     return made
 
 
@@ -125,6 +153,81 @@ def test_refused_layouts(encode: Any, mode: str, bit_depth: int) -> None:
         encode(picture(mode, bit_depth))
 
 
+def test_signed_gray_to_tiff() -> None:
+    samples = array("h", [-1000, -700, -400, -100, 200, 500, 800, 1100])
+    source = Picture(samples, mode="I;16S", bit_depth=16, width=4, height=2)
+    data = gambaran.encode_tiff(source, compression="none")
+    image = Image.open(io.BytesIO(data))
+    tags = cast("Any", image).tag_v2
+    assert tags[258] == (16,)
+    assert tags[339] == (2,)
+    assert array("i", image.tobytes()) == array("i", samples)
+
+
+def test_unsigned_32_bit_gray_to_tiff() -> None:
+    samples = array("I", [0, 1, 2, 3, 1_000_000, 123_456_789])
+    source = Picture(samples, mode="I;32", bit_depth=32, width=3, height=2)
+    data = gambaran.encode_tiff(source, compression="none")
+    image = Image.open(io.BytesIO(data))
+    tags = cast("Any", image).tag_v2
+    assert tags[258] == (32,)
+    assert tags[339] == (1,)
+    assert array("I", image.tobytes()) == samples
+
+
+def test_signed_and_32_bit_integer_refuse_other_encoders() -> None:
+    signed = picture("I;16S", 16)
+    assert gambaran.encode_tiff(signed)
+    for encode in (
+        gambaran.encode_jxl,
+        gambaran.encode_jpeg,
+        gambaran.encode_jhm17,
+        gambaran.encode_libaom,
+        gambaran.encode_maroontree,
+        gambaran.encode_png,
+        gambaran.encode_webp,
+    ):
+        with pytest.raises(ValueError, match="signed 16-bit"):
+            encode(signed)
+
+    wide = picture("I;32", 32)
+    assert gambaran.encode_tiff(wide)
+    for encode in (
+        gambaran.encode_jxl,
+        gambaran.encode_jpeg,
+        gambaran.encode_jhm17,
+        gambaran.encode_libaom,
+        gambaran.encode_maroontree,
+        gambaran.encode_png,
+        gambaran.encode_webp,
+    ):
+        with pytest.raises(ValueError, match="32-bit unsigned"):
+            encode(wide)
+
+
+def test_unsigned_16_bit_gray_saves_where_supported() -> None:
+    source = picture("I;16", 16)
+    for encode in (gambaran.encode_jxl, gambaran.encode_jpeg, gambaran.encode_png, gambaran.encode_tiff):
+        assert encode(source)
+    for encode in (
+        gambaran.encode_jhm17,
+        gambaran.encode_libaom,
+        gambaran.encode_maroontree,
+        gambaran.encode_webp,
+    ):
+        with pytest.raises(ValueError, match=r"convert\(\)"):
+            encode(source)
+
+
+def test_unsigned_32_bit_colour_to_tiff() -> None:
+    samples = array("I", [0, 1, 2, 3, 4, 5])
+    data = gambaran.encode_tiff(
+        Picture(samples, mode="RGB", bit_depth=32, width=2, height=1),
+        compression="none",
+    )
+    assert data[:4] in (b"II*\0", b"MM\0*")
+
+
 def test_jpeg_cmyk_keeps_its_inks() -> None:
     inks = bytes([200, 40, 0, 10]) * 256
     source = Picture(inks, mode="CMYK")
@@ -153,6 +256,24 @@ def test_real_gambaran_images() -> None:
         assert decoded.mode == "CMYK"
         error = [abs(a - b) for a, b in zip(decoded.tobytes(), inks.tobytes(), strict=True)]
         assert sum(error) / len(error) < 8, encode.__name__
+
+
+def test_real_gambaran_keeps_signed_and_32_bit_samples() -> None:
+    np = pytest.importorskip("numpy")
+    decoder = pytest.importorskip("gambaran")
+
+    signed = decoder.from_array(np.array([[-5, 10], [20, -30]], dtype=np.int16))
+    reopened = decoder.open(gambaran.encode_tiff(signed, compression="none"))
+    assert (reopened.mode, reopened.bit_depth, reopened.is_float) == ("I;16S", 16, False)
+    np.testing.assert_array_equal(np.asarray(reopened), np.asarray(signed))
+
+    wide = decoder.from_array(np.arange(2 * 3 * 3, dtype=np.uint32).reshape(2, 3, 3))
+    reopened = decoder.open(gambaran.encode_tiff(wide, compression="none"))
+    assert (reopened.mode, reopened.bit_depth, reopened.is_float) == ("RGB", 32, False)
+    np.testing.assert_array_equal(np.asarray(reopened), np.asarray(wide))
+
+    with pytest.raises(ValueError, match="signed 16-bit"):
+        gambaran.encode_png(signed)
 
 
 @dataclass

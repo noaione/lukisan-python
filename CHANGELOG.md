@@ -15,6 +15,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **WebP `estimate_webp_quality`:** reads a lossy WebP's VP8 frame header and returns a
   `WebpQualityEstimate` with the quality, the base quantizer and the per-segment quantizers; lossless
   files report `lossless` and no quality. `libwebp-bridge` exposes `estimate_webp`.
+- **Signed and 32-bit integer samples:** `lukisan.gambaran` accepts gambaran's new `I;16`,
+  `I;16S`, `I;32` and `I;32S` modes plus unsigned 32-bit RGB/RGBA. `encode_tiff` writes
+  signed samples with `SampleFormat=2` and 32-bit integer samples at their real width,
+  reading `int8`/`int16`/`int32`/`uint32` buffers without converting them. Every other
+  encoder raises `ValueError` instead of reinterpreting the buffer and points at
+  `image.convert()`. `lukisan.encode_tiff` now picks float, unsigned or signed from the
+  buffer dtype at `bit_depth` 32.
 - **Paths for the quality estimates:** `estimate_jpeg_quality`, `estimate_webp_quality` and
   `estimate_avif_quality` accept a `str` or `os.PathLike` path as `data`. Rust reads the file
   directly: the JPEG reader stops at the first scan, the WebP reader loads only the VP8 first

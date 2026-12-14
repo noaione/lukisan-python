@@ -1,7 +1,7 @@
 //! Buffer-protocol plumbing: validate pixel buffers and lend them to the
 //! encoders with the GIL released.
 
-use pyo3::buffer::{Element, PyBuffer};
+use pyo3::buffer::{Element, PyBuffer, PyUntypedBuffer};
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -60,8 +60,69 @@ macro_rules! impl_with_pixels {
 }
 
 impl_with_pixels!(with_u8, u8, "8-bit unsigned");
+impl_with_pixels!(with_i8, i8, "8-bit signed");
 impl_with_pixels!(with_u16, u16, "16-bit unsigned");
+impl_with_pixels!(with_i16, i16, "16-bit signed");
+impl_with_pixels!(with_u32, u32, "32-bit unsigned");
+impl_with_pixels!(with_i32, i32, "32-bit signed");
 impl_with_pixels!(with_f32, f32, "32-bit float");
+
+/// The element type of a buffer, as chosen by its format code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InputSample {
+    U8,
+    I8,
+    U16,
+    I16,
+    U32,
+    I32,
+    F32,
+}
+
+impl InputSample {
+    /// Reads the sample type from a buffer's format code.
+    pub(crate) fn of(object: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let buffer = PyUntypedBuffer::get(object)
+            .map_err(|_| PyTypeError::new_err("expected a buffer of pixel samples"))?;
+        let format = buffer.format();
+        let sample = if <u8 as Element>::is_compatible_format(format) {
+            Self::U8
+        } else if <i8 as Element>::is_compatible_format(format) {
+            Self::I8
+        } else if <u16 as Element>::is_compatible_format(format) {
+            Self::U16
+        } else if <i16 as Element>::is_compatible_format(format) {
+            Self::I16
+        } else if <u32 as Element>::is_compatible_format(format) {
+            Self::U32
+        } else if <i32 as Element>::is_compatible_format(format) {
+            Self::I32
+        } else if <f32 as Element>::is_compatible_format(format) {
+            Self::F32
+        } else {
+            return Err(PyTypeError::new_err(
+                "expected a buffer of 8, 16 or 32-bit integer or float samples",
+            ));
+        };
+        Ok(sample)
+    }
+
+    pub(crate) fn is_float(self) -> bool {
+        self == Self::F32
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::U8 => "8-bit unsigned",
+            Self::I8 => "8-bit signed",
+            Self::U16 => "16-bit unsigned",
+            Self::I16 => "16-bit signed",
+            Self::U32 => "32-bit unsigned",
+            Self::I32 => "32-bit signed",
+            Self::F32 => "32-bit float",
+        }
+    }
+}
 
 /// Validates the geometry of one buffer that is about to be paired with another.
 fn check_paired<T: Element>(buffer: &PyBuffer<T>, expected: usize, what: &str) -> PyResult<()> {

@@ -171,8 +171,10 @@ are bytes, one per sample; `indexed` takes one palette index per pixel and the
 ## TIFF formats
 
 `gray`, `graya`, `rgb`, `rgba` and `cmyk`, picked with `format`. `bit_depth` 8 is
-bytes, 16 is 16-bit samples and 32 is float samples (`array("f")` or NumPy
-`float32`), stored as they are.
+bytes, 16 is 16-bit samples and 32 is float, unsigned integer or signed integer
+samples (`array("f")`, `array("I")` or `array("i")`); the buffer dtype picks
+which, and the samples are stored as they are. Signed samples get `SampleFormat=2`,
+unsigned `1` and float `3`.
 
 ## WebP formats
 

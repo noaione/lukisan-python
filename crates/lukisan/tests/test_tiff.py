@@ -18,6 +18,17 @@ CHANNELS = {"gray": 1, "graya": 2, "rgb": 3, "rgba": 4, "cmyk": 4}
 TYPECODES = {8: "B", 16: "H", 32: "f"}
 
 
+def sample_code(bits: int, format_code: int) -> str:
+    """The array typecode for a TIFF sample width and SampleFormat tag."""
+    if format_code == 3:
+        return "f"
+    if bits == 8:
+        return "b" if format_code == 2 else "B"
+    if bits == 16:
+        return "h" if format_code == 2 else "H"
+    return "i" if format_code == 2 else "I"
+
+
 def tags(data: bytes) -> dict[int, tuple[Any, ...]]:
     """Reads the integer tags of the first directory of a classic TIFF."""
     order = "<" if data[:2] == b"II" else ">"
@@ -44,12 +55,18 @@ def samples(data: bytes) -> array:
     for offset, length in zip(found[273], found[279], strict=True):
         strip = data[offset : offset + length]
         raw += zlib.decompress(strip) if found[259][0] == 8 else strip
-    values = array(TYPECODES[bits], raw)
+    format_code = found.get(339, (1,))[0]
+    values = array(sample_code(bits, format_code), raw)
     if found.get(317, (1,))[0] == 2:
         row = width * channels
+        half = 1 << (bits - 1)
         for start in range(0, len(values), row):
             for index in range(start + channels, start + row):
-                values[index] = (values[index] + values[index - channels]) % (1 << bits)
+                value = values[index] + values[index - channels]
+                if format_code == 2:
+                    values[index] = (value + half) % (1 << bits) - half
+                else:
+                    values[index] = value % (1 << bits)
     return values
 
 
@@ -67,6 +84,51 @@ def test_samples_are_exact(format_name: str, bit_depth: int, compression: str) -
     assert len(tags(out)[273]) > 1
     assert samples(out) == pixels
     assert tags(out).get(338) == ((2,) if format_name in ("graya", "rgba") else None)
+
+
+@pytest.mark.parametrize("bit_depth", [16, 32])
+@pytest.mark.parametrize("format_name", list(CHANNELS))
+@pytest.mark.parametrize("compression", ["none", "deflate"])
+def test_signed_samples_are_exact(format_name: str, bit_depth: int, compression: str) -> None:
+    channels = CHANNELS[format_name]
+    limit = 30_000 if bit_depth == 16 else 2_000_000_000
+    values = array(
+        "h" if bit_depth == 16 else "i",
+        [(index * 7919) % (2 * limit + 1) - limit for index in range(16 * 16 * channels)],
+    )
+    out = lukisan.encode_tiff(
+        values,
+        16,
+        16,
+        format=format_name,
+        bit_depth=bit_depth,
+        compression=compression,
+        predictor=compression == "deflate",
+    )
+    found = tags(out)
+    assert found[258] == (bit_depth,) * channels
+    assert found[339] == (2,) * channels
+    assert samples(out) == values
+
+
+@pytest.mark.parametrize("format_name", list(CHANNELS))
+@pytest.mark.parametrize("compression", ["none", "deflate"])
+def test_unsigned_32_bit_samples_are_exact(format_name: str, compression: str) -> None:
+    channels = CHANNELS[format_name]
+    values = array("I", [(index * 2_654_435_761) & 0xFFFFFFFF for index in range(16 * 16 * channels)])
+    out = lukisan.encode_tiff(
+        values,
+        16,
+        16,
+        format=format_name,
+        bit_depth=32,
+        compression=compression,
+        predictor=compression == "deflate",
+    )
+    found = tags(out)
+    assert found[258] == (32,) * channels
+    assert found[339] == (1,) * channels
+    assert samples(out) == values
 
 
 @pytest.mark.parametrize("compression", list(lukisan.TiffCompression))
@@ -102,7 +164,6 @@ def test_metadata() -> None:
         ({"bit_depth": 10}, "bit_depth"),
         ({"compression": "none", "level": "best"}, "level"),
         ({"compression": "packbits", "predictor": True}, "predictor"),
-        ({"bit_depth": 32, "predictor": True}, "predictor"),
         ({"dpi": 0}, "dpi"),
         ({"rows_per_strip": 0}, "rows_per_strip"),
         ({"compression": "packbits", "rows_per_strip": 4}, "packbits"),
@@ -111,3 +172,9 @@ def test_metadata() -> None:
 def test_errors(options: dict[str, object], message: str) -> None:
     with pytest.raises(ValueError, match=message):
         lukisan.encode_tiff(rgb_image(), 16, 16, **cast("dict[str, Any]", options))
+
+
+def test_predictor_rejects_float_samples() -> None:
+    floats = array("f", [0.0] * (16 * 16 * 3))
+    with pytest.raises(ValueError, match="predictor"):
+        lukisan.encode_tiff(floats, 16, 16, bit_depth=32, predictor=True)

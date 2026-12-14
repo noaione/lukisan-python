@@ -5,9 +5,10 @@ depth, keeps its ICC profile, Exif and colour tag, and borrows the pixels
 without a copy. Extra keyword arguments go to the matching encoder.
 
 Nothing is converted behind your back: a layout an encoder cannot take raises
-ValueError, and `image.convert()` picks the one you want. Only the AVIF and
-WebP encoders take YUV, and only PNG takes palette images. gambaran itself is
-never imported here.
+ValueError, and `image.convert()` picks the one you want. TIFF keeps signed and
+32-bit integer samples as they are; every other encoder refuses them instead of
+reinterpreting the buffer. Only the AVIF and WebP encoders take YUV, and only PNG
+takes palette images. gambaran itself is never imported here.
 """
 
 from __future__ import annotations
@@ -30,7 +31,19 @@ __all__ = [
     "encode_webp",
 ]
 
-_MODES = {"L": "gray", "F": "gray", "LA": "graya", "RGB": "rgb", "RGBA": "rgba", "CMYK": "cmyk"}
+_MODES = {
+    "L": "gray",
+    "I;16": "gray",
+    "I;16S": "gray",
+    "I;32": "gray",
+    "I;32S": "gray",
+    "I": "gray",
+    "F": "gray",
+    "LA": "graya",
+    "RGB": "rgb",
+    "RGBA": "rgba",
+    "CMYK": "cmyk",
+}
 
 # H.273 (primaries, transfer) pairs with a name; SDR pairs need no tag at all.
 _COLORS = {(12, 13): "display_p3", (9, 16): "bt2020_pq", (9, 18): "bt2020_hlg"}
@@ -46,22 +59,30 @@ class _Layout:
     name: str
     depth: int
     float: bool
+    signed: bool
     icc: bytes | None
     exif: bytes | None
 
 
 def _read(image: Any) -> _Layout:
-    width, height, mode, depth, is_float, icc, exif = gambaran_layout(image)
+    width, height, mode, depth, is_float, is_signed, icc, exif = gambaran_layout(image)
     name = _MODES.get(mode)
     if name is None:
         raise ValueError(f"no encoder takes {mode} images; call image.convert() first")
     if exif is not None:
         exif = exif.removeprefix(b"Exif\0\0")
-    return _Layout(width, height, mode, name, depth, is_float, icc, exif)
+    return _Layout(width, height, mode, name, depth, is_float, is_signed, icc, exif)
 
 
 def _refuse(layout: _Layout, encoder: str) -> ValueError:
-    kind = "float" if layout.float else f"{layout.depth}-bit"
+    if layout.float:
+        kind = "float"
+    elif layout.signed:
+        kind = f"signed {layout.depth}-bit"
+    elif layout.depth == 32:
+        kind = "32-bit unsigned"
+    else:
+        kind = f"{layout.depth}-bit"
     return ValueError(f"{encoder} cannot take {kind} {layout.mode} images; call image.convert() first")
 
 
@@ -99,6 +120,8 @@ def encode_jxl(image: Any, **options: Any) -> bytes:
     """Encodes a gambaran image into JPEG XL."""
     layout = _read(image)
     _reject_derived(options, "format")
+    if layout.signed or (layout.depth == 32 and not layout.float):
+        raise _refuse(layout, "jxl")
     if layout.float:
         pixel_format = None if layout.name in ("graya", "cmyk") else f"{layout.name}_f32"
     elif layout.name == "cmyk":
@@ -120,6 +143,8 @@ def encode_jpeg(image: Any, **options: Any) -> bytes:
     """
     layout = _read(image)
     _reject_derived(options, "format")
+    if layout.signed or (layout.depth == 32 and not layout.float):
+        raise _refuse(layout, "jpeg")
     formats: dict[tuple[str, int], str] = {
         ("gray", 8): "gray",
         ("gray", 16): "gray16",
@@ -148,7 +173,7 @@ def encode_jhm17(image: Any, **options: Any) -> bytes:
     """Encodes a gambaran image into JPEG with jhm17. Alpha is dropped."""
     layout = _read(image)
     _reject_derived(options, "format")
-    if layout.depth != 8 or layout.name == "graya":
+    if layout.signed or layout.depth != 8 or layout.name == "graya":
         raise _refuse(layout, "jhm17")
     _metadata(options, layout)
     _color(options, image, None, (), "jhm17")
@@ -158,7 +183,7 @@ def encode_jhm17(image: Any, **options: Any) -> bytes:
 def _encode_avif(module: Any, encoder: str, image: Any, options: dict[str, Any]) -> bytes:
     layout = _read(image)
     _reject_derived(options, "format", "bit_depth")
-    if layout.float or layout.depth not in (8, 10, 12) or layout.name == "cmyk":
+    if layout.float or layout.signed or layout.depth not in (8, 10, 12) or layout.name == "cmyk":
         raise _refuse(layout, encoder)
     _metadata(options, layout)
     _color(options, image, "color", ("bt2020_pq",), encoder)
@@ -224,7 +249,7 @@ def encode_png(image: Any, **options: Any) -> bytes:
         return indexed_png(image, image.width, image.height, colours.tobytes(), colours.nbytes // len(colours), options)
     layout = _read(image)
     _reject_derived(options, "format", "bit_depth")
-    if layout.float or layout.name == "cmyk":
+    if layout.float or layout.signed or (layout.depth == 32 and not layout.float) or layout.name == "cmyk":
         raise _refuse(layout, "png")
     _metadata(options, layout)
     _color(options, image, "color", tuple(_COLORS.values()), "png")
@@ -254,7 +279,7 @@ def encode_webp(image: Any, **options: Any) -> bytes:
         return _encode_yuv(encode_webp_yuv, webp.WebpOptions, image, options)
     layout = _read(image)
     _reject_derived(options, "format")
-    if layout.depth != 8 or layout.name == "cmyk":
+    if layout.signed or layout.depth != 8 or layout.name == "cmyk":
         raise _refuse(layout, "webp")
     _metadata(options, layout)
     _color(options, image, None, (), "webp")

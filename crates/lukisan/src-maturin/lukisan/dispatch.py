@@ -23,7 +23,7 @@ _ENCODERS: dict[str, tuple[Any, type]] = {
 }
 _ALIASES = {"avif": "libaom", "jpegli": "jpeg"}
 _MODES = {1: "L", 2: "LA", 3: "RGB", 4: "RGBA"}
-_SAMPLES = {"B": 8, "H": 16, "f": 32}
+_SAMPLES = {"B": 8, "b": 8, "H": 16, "h": 16, "I": 32, "i": 32, "f": 32}
 
 
 def _shape(view: memoryview) -> tuple[int, int, int]:
@@ -57,13 +57,29 @@ class Array:
         """Reads size, layout and depth off a `(height, width[, channels])` buffer."""
         view = memoryview(data)
         height, width, channels = _shape(view)
-        depth = _SAMPLES.get(view.format)
+        format = view.format.lstrip("@=<>!")
+        depth = _SAMPLES.get(format)
         if depth is None or channels not in _MODES:
             raise ValueError(
                 f"cannot infer a pixel format from {channels} channels of {view.format!r} samples; pass format=",
             )
-        is_float = view.format == "f"
-        mode = mode or ("F" if is_float and channels == 1 else _MODES[channels])
+        is_float = format == "f"
+        signed = format in ("b", "h", "i")
+        if signed and (channels != 1 or (mode is not None and mode not in ("I;16S", "I;32S", "I"))):
+            raise ValueError("signed colour samples have no gambaran mode; convert them to unsigned first")
+        if mode is None:
+            if channels != 1:
+                mode = _MODES[channels]
+            elif is_float:
+                mode = "F"
+            elif signed:
+                mode = "I;32S" if depth == 32 else "I;16S"
+            elif depth == 8:
+                mode = "L"
+            elif depth == 32:
+                mode = "I;32"
+            else:
+                mode = "I;16"
         return cls(view, width, height, channels, mode, bit_depth or depth, is_float)
 
 

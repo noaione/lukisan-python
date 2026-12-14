@@ -111,6 +111,9 @@ Path("photo-reencoded.avif").write_bytes(lukisan.gambaran.encode_libaom(image, q
 ```
 
 Importing `lukisan` or `lukisan.gambaran` never imports `gambaran` itself.
+`encode_tiff` keeps signed and 32-bit integer samples as they are; the other
+encoders raise `ValueError` instead of reinterpreting them and point at
+`image.convert()`.
 
 ### With Pillow
 
@@ -226,8 +229,9 @@ transcoded = lukisan.transcode_jpeg_lossless(jpeg_bytes, jpeg_reconstruction=Tru
 
 ### TIFF (`image-tiff`)
 
-- **Sample depths:** 8-bit, 16-bit, and `float32` across `gray`, `graya`,
-  `rgb`, `rgba`, and `cmyk`.
+- **Sample depths:** unsigned and signed 8/16-bit and 32-bit `uint32`,
+  `int32` or `float32` across `gray`, `graya`, `rgb`, `rgba`, and `cmyk`;
+  the buffer dtype selects the sample format.
 - **Compression & layout:** `deflate` (with `fast`/`balanced`/`best` effort),
   `lzw`, `packbits`, or `none`; horizontal differencing `predictor`; and
   configurable `rows_per_strip`.
