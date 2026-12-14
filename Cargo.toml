@@ -63,7 +63,7 @@ maroontree = { version = "0.1.18", default-features = false, features = [
     "avx",
     "neon",
 ] }
-yuv = { version = "0.8.22", default-features = false, features = [
+yuv = { version = "0.8.23", default-features = false, features = [
     "avx",
     "sse",
     "rdm",
