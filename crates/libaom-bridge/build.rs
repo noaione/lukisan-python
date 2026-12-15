@@ -152,6 +152,10 @@ fn has_ninja() -> bool {
 /// 2. `third_party/highway/hwy/base.h` under `-DHWY_HEADER_ONLY` defines COMDAT
 ///    `inline void hwy::Abort`/`Warn`, colliding with `jpegli-bridge`'s non-inline
 ///    `hwy/abort.cc` object in `_lukisan` (LNK2005).
+/// 3. `av1/common/convolve_2d_sr_hwy.h` defines 3 lambdas inside function templates
+///    without `HWY_ATTR`, which fails on clang-cl 23+ under `-march=skylake-avx512`
+///    because `#pragma clang attribute` does not propagate `HWY_AVX3_DL` (`vpclmulqdq`)
+///    to template lambdas on Windows (see `hwy/contrib/algo/copy-inl.h`).
 fn write_win_hwy_shim(aom_src: &Path, out_dir: &Path) -> PathBuf {
     let shim_dir = out_dir.join("win_hwy_shim");
 
@@ -200,6 +204,29 @@ fn write_win_hwy_shim(aom_src: &Path, out_dir: &Path) -> PathBuf {
         "hwy/base.h HWY_ABORT",
     );
     write_if_changed(&shim_dir.join("third_party/highway/hwy/base.h"), &base);
+
+    let sr_src = aom_src.join("av1/common/convolve_2d_sr_hwy.h");
+    println!("cargo:rerun-if-changed={}", sr_src.display());
+    let sr = read_normalized(&sr_src);
+    let sr = replace_once(
+        &sr,
+        "auto round_and_store = [&](IVec32 sum, int y) {",
+        "auto round_and_store = [&](IVec32 sum, int y) HWY_ATTR {",
+        "convolve_2d_sr_hwy.h round_and_store",
+    );
+    let sr = replace_once(
+        &sr,
+        "auto convolve_horizontal = [&](auto data_vec) {",
+        "auto convolve_horizontal = [&](auto data_vec) HWY_ATTR {",
+        "convolve_2d_sr_hwy.h convolve_horizontal",
+    );
+    let sr = replace_once(
+        &sr,
+        "auto compute_h_row_block = [&](int row_idx) {",
+        "auto compute_h_row_block = [&](int row_idx) HWY_ATTR {",
+        "convolve_2d_sr_hwy.h compute_h_row_block",
+    );
+    write_if_changed(&shim_dir.join("av1/common/convolve_2d_sr_hwy.h"), &sr);
 
     let project_include = out_dir.join("win_hwy_project_include.cmake");
     let cmake_body = format!(
