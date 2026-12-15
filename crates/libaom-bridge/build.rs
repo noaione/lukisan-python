@@ -1,5 +1,6 @@
 use std::env;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 fn main() {
     println!("cargo:rerun-if-changed=ffi/bridge.h");
@@ -46,6 +47,11 @@ fn main() {
         .define("BUILD_SHARED_LIBS", "OFF")
         .define("CMAKE_POLICY_VERSION_MINIMUM", "3.5")
         .build_target("aom");
+    if is_windows {
+        let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+        let project_include = write_win_hwy_shim(&aom_src, &out_dir);
+        cfg.define("CMAKE_PROJECT_AOM_INCLUDE", cmake_path(&project_include));
+    }
 
     // x86 builds need nasm for the assembly kernels; without it libaom falls
     // back to C only, which is several times slower.
@@ -135,4 +141,101 @@ fn has_ninja() -> bool {
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success())
+}
+
+/// Generate header shims in `OUT_DIR` so libaom 3.15.3 links with `CONFIG_HIGHWAY=1`
+/// on the Windows C++ ABI without modifying the vendored `third_party/libaom`
+/// submodule:
+///
+/// 1. `av1/common/warped_motion.h` lacks `extern "C"`, causing MSVC C++ name
+///    mangling on `av1_warped_filter` and `av1_filter_8bit` (LNK2019).
+/// 2. `third_party/highway/hwy/base.h` under `-DHWY_HEADER_ONLY` defines COMDAT
+///    `inline void hwy::Abort`/`Warn`, colliding with `jpegli-bridge`'s non-inline
+///    `hwy/abort.cc` object in `_lukisan` (LNK2005).
+fn write_win_hwy_shim(aom_src: &Path, out_dir: &Path) -> PathBuf {
+    let shim_dir = out_dir.join("win_hwy_shim");
+
+    let warped_src = aom_src.join("av1/common/warped_motion.h");
+    println!("cargo:rerun-if-changed={}", warped_src.display());
+    let warped = read_normalized(&warped_src);
+    let warped = replace_once(
+        &warped,
+        "extern const WarpedFilterCoeff\n    av1_warped_filter",
+        "#ifdef __cplusplus\nextern \"C\" {\n#endif\nextern const WarpedFilterCoeff\n    av1_warped_filter",
+        "av1/common/warped_motion.h start",
+    );
+    let warped = replace_once(
+        &warped,
+        "#endif  // AOM_AV1_COMMON_WARPED_MOTION_H_",
+        "#ifdef __cplusplus\n}\n#endif\n#endif  // AOM_AV1_COMMON_WARPED_MOTION_H_",
+        "av1/common/warped_motion.h end",
+    );
+    write_if_changed(&shim_dir.join("av1/common/warped_motion.h"), &warped);
+
+    let base_src = aom_src.join("third_party/highway/hwy/base.h");
+    println!("cargo:rerun-if-changed={}", base_src.display());
+    let base = read_normalized(&base_src);
+    let base = replace_once(
+        &base,
+        "HWY_DLLEXPORT inline void HWY_FORMAT(3, 4)\n    Warn(",
+        "HWY_DLLEXPORT inline void HWY_FORMAT(3, 4)\n    AomWarn(",
+        "hwy/base.h Warn",
+    );
+    let base = replace_once(
+        &base,
+        "HWY_DLLEXPORT HWY_NORETURN inline void HWY_FORMAT(3, 4)\n    Abort(",
+        "HWY_DLLEXPORT HWY_NORETURN inline void HWY_FORMAT(3, 4)\n    AomAbort(",
+        "hwy/base.h Abort",
+    );
+    let base = replace_once(
+        &base,
+        "::hwy::Warn(__FILE__, __LINE__, format, ##__VA_ARGS__)",
+        "::hwy::AomWarn(__FILE__, __LINE__, format, ##__VA_ARGS__)",
+        "hwy/base.h HWY_WARN",
+    );
+    let base = replace_once(
+        &base,
+        "::hwy::Abort(__FILE__, __LINE__, format, ##__VA_ARGS__)",
+        "::hwy::AomAbort(__FILE__, __LINE__, format, ##__VA_ARGS__)",
+        "hwy/base.h HWY_ABORT",
+    );
+    write_if_changed(&shim_dir.join("third_party/highway/hwy/base.h"), &base);
+
+    let project_include = out_dir.join("win_hwy_project_include.cmake");
+    let cmake_body = format!(
+        "include_directories(\"$<$<COMPILE_LANGUAGE:CXX>:{}>\")\n",
+        cmake_path(&shim_dir)
+    );
+    write_if_changed(&project_include, &cmake_body);
+    project_include
+}
+
+fn read_normalized(path: &Path) -> String {
+    fs::read_to_string(path)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()))
+        .replace("\r\n", "\n")
+}
+
+fn replace_once(text: &str, needle: &str, replacement: &str, label: &str) -> String {
+    assert_eq!(
+        text.matches(needle).count(),
+        1,
+        "expected exactly one match for {label} in libaom shim"
+    );
+    text.replacen(needle, replacement, 1)
+}
+
+fn write_if_changed(path: &Path, content: &str) {
+    if fs::read_to_string(path).ok().as_deref() == Some(content) {
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .unwrap_or_else(|e| panic!("failed to create {}: {e}", parent.display()));
+    }
+    fs::write(path, content).unwrap_or_else(|e| panic!("failed to write {}: {e}", path.display()));
+}
+
+fn cmake_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
