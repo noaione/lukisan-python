@@ -17,18 +17,16 @@ fn main() {
         );
     }
 
+    let target = env::var("TARGET").unwrap_or_default();
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
-    let is_windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
-    let wants_static_crt = env::var("CARGO_CFG_TARGET_FEATURE")
-        .unwrap_or_default()
-        .split(',')
-        .any(|feature| feature == "crt-static");
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let is_windows = target_os == "windows";
+    let target_features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    let has_feature = |feat: &str| target_features.split(',').any(|f| f == feat);
+    let wants_static_crt = has_feature("crt-static");
     let profile = env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
-    let build_type = if profile == "debug" {
-        "Debug"
-    } else {
-        "Release"
-    };
+    let is_release = profile != "debug";
+    let build_type = if !is_release { "Debug" } else { "Release" };
 
     // Encoder only: no decoder, tools, tests, examples or docs, and a
     // position-independent static library because it ends up in a cdylib.
@@ -41,6 +39,7 @@ fn main() {
         .define("ENABLE_TESTDATA", "OFF")
         .define("CONFIG_AV1_DECODER", "0")
         .define("CONFIG_WEBM_IO", "0")
+        .define("CONFIG_HIGHWAY", "1")
         .define("CONFIG_PIC", "1")
         .define("CMAKE_POSITION_INDEPENDENT_CODE", "ON")
         .define("BUILD_SHARED_LIBS", "OFF")
@@ -51,6 +50,15 @@ fn main() {
     // back to C only, which is several times slower.
     if arch == "x86_64" || arch == "x86" {
         cfg.define("ENABLE_NASM", "ON");
+    }
+    if arch == "x86_64" && has_feature("avx2") {
+        if target.contains("windows-msvc") {
+            cfg.cflag("/arch:AVX2");
+            cfg.cxxflag("/arch:AVX2");
+        } else {
+            cfg.cflag("-mavx2");
+            cfg.cxxflag("-mavx2");
+        }
     }
     if is_windows {
         let runtime = if wants_static_crt {
@@ -71,15 +79,29 @@ fn main() {
         );
     }
     println!("cargo:rustc-link-lib=static=aom");
-    if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux") {
+    if target_os == "macos" {
+        println!("cargo:rustc-link-lib=c++");
+    } else if target_os == "linux" {
+        println!("cargo:rustc-link-lib=stdc++");
         println!("cargo:rustc-link-lib=m");
         println!("cargo:rustc-link-lib=pthread");
     }
 
-    cc::Build::new()
+    let mut build = cc::Build::new();
+    build
         .file(manifest_dir.join("ffi/bridge.c"))
         .include(manifest_dir.join("ffi"))
         .include(&aom_src)
-        .flag_if_supported("-Wno-unused-parameter")
-        .compile("lukisan_libaom_bridge");
+        .flag_if_supported("-Wno-unused-parameter");
+    if is_release {
+        build.define("NDEBUG", None);
+    }
+    if is_windows {
+        if wants_static_crt {
+            build.flag_if_supported("/MT");
+        } else {
+            build.flag_if_supported("/MD");
+        }
+    }
+    build.compile("lukisan_libaom_bridge");
 }
