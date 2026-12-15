@@ -164,11 +164,15 @@ fn main() {
             "MultiThreadedDLL"
         };
         cfg.define("CMAKE_MSVC_RUNTIME_LIBRARY", rt_lib);
-        if is_clang_cl && !has_cmake_generator(&target) {
-            if has_ninja() {
-                cfg.generator("Ninja");
-            } else {
-                cfg.generator_toolset("ClangCL");
+        if is_clang_cl {
+            // Preinstalled LLVM on Windows runners can trail the MSVC STL version check (STL1000).
+            cfg.cxxflag("-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH");
+            if !has_cmake_generator(&target) {
+                if has_ninja() {
+                    cfg.generator("Ninja");
+                } else {
+                    cfg.generator_toolset("ClangCL");
+                }
             }
         }
     }
@@ -275,6 +279,9 @@ fn compile_bridge(
 
     if is_release {
         build.define("NDEBUG", None);
+    }
+    if is_clang_cl {
+        build.define("_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH", None);
     }
 
     if target_arch == "x86_64" && has_feature("avx2") {

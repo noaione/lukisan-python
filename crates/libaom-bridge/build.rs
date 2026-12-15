@@ -74,11 +74,14 @@ fn main() {
             "MultiThreadedDLL"
         };
         cfg.define("CMAKE_MSVC_RUNTIME_LIBRARY", runtime);
-        if is_clang_cl && !has_cmake_generator(&target) {
-            if has_ninja() {
-                cfg.generator("Ninja");
-            } else {
-                cfg.generator_toolset("ClangCL");
+        if is_clang_cl {
+            cfg.cxxflag("-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH");
+            if !has_cmake_generator(&target) {
+                if has_ninja() {
+                    cfg.generator("Ninja");
+                } else {
+                    cfg.generator_toolset("ClangCL");
+                }
             }
         }
     }
