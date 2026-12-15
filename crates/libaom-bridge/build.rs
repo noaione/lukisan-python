@@ -51,6 +51,12 @@ fn main() {
     if arch == "x86_64" || arch == "x86" {
         cfg.define("ENABLE_NASM", "ON");
     }
+    // Highway's HWY_BROKEN_MSVC disables AVX-512 targets on MSVC, and libaom's
+    // convolve_2d_sr_hwy_avx512.cc does not build without 512-bit lanes /
+    // GCC/Clang builtins. Keep CONFIG_HIGHWAY=1 for SSE4/AVX2 and disable AVX512.
+    if target.contains("windows-msvc") {
+        cfg.define("ENABLE_AVX512", "OFF");
+    }
     if arch == "x86_64" && has_feature("avx2") {
         if target.contains("windows-msvc") {
             cfg.cflag("/arch:AVX2");
