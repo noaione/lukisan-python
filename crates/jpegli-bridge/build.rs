@@ -147,7 +147,8 @@ fn main() {
         .define("JPEGLI_ENABLE_HWY_AVX3", "ON")
         .define("JPEGLI_ENABLE_HWY_AVX3_SPR", "ON")
         .define("JPEGLI_ENABLE_HWY_AVX3_ZEN4", "ON")
-        .define("JPEGLI_ENABLE_HWY_AVX3_SSSE3", "ON")
+        .define("JPEGLI_ENABLE_HWY_SSSE3", "ON")
+        .define("JPEGLI_ENABLE_HWY_SVE_256", "ON")
         .define("BUILD_SHARED_LIBS", "OFF")
         .define("BUILD_TESTING", "OFF")
         .define("CMAKE_POLICY_VERSION_MINIMUM", "3.5")
@@ -237,11 +238,41 @@ fn compile_bridge(
         build.flag_if_supported("/MD");
     }
 
+    if let Some(disabled) = hwy_disabled_targets_from_cache(build_root) {
+        build.define("HWY_DISABLED_TARGETS", Some(disabled.as_str()));
+    }
+
     if let Some(s) = sanitizer {
         apply_sanitizer_to_cc(&mut build, s);
     }
 
     build.compile("lukisan_jpegli_bridge");
+}
+
+/// Mirror the `HWY_DISABLED_TARGETS` mask CMake computed for `jpegli-static` and
+/// `hwy` so `xyb_transform.cc` compiles the same Highway target set.
+fn hwy_disabled_targets_from_cache(build_root: &Path) -> Option<String> {
+    let cache = std::fs::read_to_string(build_root.join("CMakeCache.txt")).ok()?;
+    let mut disabled = Vec::new();
+    for line in cache.lines() {
+        let Some(rest) = line.strip_prefix("JPEGLI_ENABLE_HWY_") else {
+            continue;
+        };
+        let Some((name, value)) = rest.split_once(":BOOL=") else {
+            continue;
+        };
+        if matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "0" | "off" | "no" | "false" | "n" | "ignore" | "notfound" | ""
+        ) {
+            disabled.push(format!("HWY_{name}"));
+        }
+    }
+    if disabled.is_empty() {
+        None
+    } else {
+        Some(format!("({})", disabled.join("|")))
+    }
 }
 
 fn emit_system_library_hints() {
