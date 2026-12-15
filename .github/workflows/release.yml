@@ -145,7 +145,10 @@ jobs:
         run: |
           choco install nasm ninja --no-progress -y
           echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
-          if ! command -v clang-cl > /dev/null; then
+          vs_llvm='/c/Program Files/Microsoft Visual Studio/18/Enterprise/VC/Tools/Llvm/x64/bin'
+          if [ -x "$vs_llvm/clang-cl.exe" ]; then
+            echo 'C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Tools\Llvm\x64\bin' >> "$GITHUB_PATH"
+          elif ! command -v clang-cl > /dev/null; then
             if [ -x '/c/Program Files/LLVM/bin/clang-cl.exe' ]; then
               echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
             else
