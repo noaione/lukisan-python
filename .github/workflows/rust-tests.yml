@@ -37,16 +37,25 @@ jobs:
       - name: cache rust dependencies
         uses: Swatinem/rust-cache@v2
 
-      # libaom assembles its x86 kernels with nasm; arm64 macOS needs nothing.
-      - name: install nasm
+      # libaom assembles its x86 kernels with nasm and all x86-64 C/C++ builds
+      # use clang/clang-cl; arm64 macOS already has AppleClang.
+      - name: install nasm and clang
         if: runner.os != 'macOS'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            choco install nasm --no-progress -y
+            choco install nasm ninja --no-progress -y
             echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+            if ! command -v clang-cl > /dev/null; then
+              if [ -x '/c/Program Files/LLVM/bin/clang-cl.exe' ]; then
+                echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
+              else
+                choco install llvm --no-progress -y
+                echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
+              fi
+            fi
           else
-            sudo apt-get update && sudo apt-get install -y nasm
+            sudo apt-get update && sudo apt-get install -y clang nasm
           fi
 
       # build.rs configures and builds the vendored jpegli, highway and libaom with CMake.

@@ -96,13 +96,13 @@ jobs:
           # libaom needs nasm for its x86 assembly.
           before-script-linux: |
             if command -v apk > /dev/null; then
-              apk add --no-cache cmake build-base nasm
+              apk add --no-cache cmake build-base clang nasm
             elif command -v dnf > /dev/null; then
-              dnf install -y cmake gcc-c++ nasm
+              dnf install -y cmake gcc-c++ clang nasm
             elif command -v yum > /dev/null; then
-              yum install -y cmake gcc-c++ nasm
+              yum install -y cmake gcc-c++ clang nasm
             else
-              apt-get update && apt-get install -y cmake g++ nasm
+              apt-get update && apt-get install -y cmake g++ clang nasm
             fi
           sccache: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
@@ -139,12 +139,20 @@ jobs:
       - name: cache rust dependencies
         uses: Swatinem/rust-cache@v2
 
-      - name: install nasm
+      - name: install nasm and clang
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          choco install nasm --no-progress -y
+          choco install nasm ninja --no-progress -y
           echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          if ! command -v clang-cl > /dev/null; then
+            if [ -x '/c/Program Files/LLVM/bin/clang-cl.exe' ]; then
+              echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
+            else
+              choco install llvm --no-progress -y
+              echo 'C:\Program Files\LLVM\bin' >> "$GITHUB_PATH"
+            fi
+          fi
 
       - name: set up uv
         uses: astral-sh/setup-uv@v10.4.0
