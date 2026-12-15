@@ -122,6 +122,7 @@ fn main() {
 
     let is_release = profile != "debug";
     let wants_static_crt = has_feature("crt-static");
+    let is_clang_cl = cc::Build::new().get_compiler().is_like_clang_cl();
 
     // Only the encoder is linked in. Every optional component that would drag
     // in extra third-party sources is disabled explicitly; the fork renamed
@@ -163,10 +164,17 @@ fn main() {
             "MultiThreadedDLL"
         };
         cfg.define("CMAKE_MSVC_RUNTIME_LIBRARY", rt_lib);
+        if is_clang_cl && !has_cmake_generator(&target) {
+            if has_ninja() {
+                cfg.generator("Ninja");
+            } else {
+                cfg.generator_toolset("ClangCL");
+            }
+        }
     }
 
     if target_arch == "x86_64" && has_feature("avx2") {
-        if target.contains("windows-msvc") {
+        if target.contains("windows-msvc") && !is_clang_cl {
             cfg.cflag("/arch:AVX2");
             cfg.cxxflag("/arch:AVX2");
         } else {
@@ -222,6 +230,7 @@ fn main() {
         &target_arch,
         &target_features,
         is_release,
+        is_clang_cl,
         sanitizer,
         wants_static_crt,
     );
@@ -238,6 +247,7 @@ fn compile_bridge(
     target_arch: &str,
     target_features: &str,
     is_release: bool,
+    is_clang_cl: bool,
     sanitizer: Option<Sanitizer>,
     wants_static_crt: bool,
 ) {
@@ -268,7 +278,7 @@ fn compile_bridge(
     }
 
     if target_arch == "x86_64" && has_feature("avx2") {
-        if target.contains("windows-msvc") {
+        if target.contains("windows-msvc") && !is_clang_cl {
             build.flag("/arch:AVX2");
         } else {
             build.flag("-mavx2");
@@ -366,6 +376,20 @@ fn apply_sanitizer_to_cc(build: &mut cc::Build, sanitizer: Sanitizer) {
     for flag in sanitizer.compile_flags() {
         build.flag(flag);
     }
+}
+
+fn has_cmake_generator(target: &str) -> bool {
+    let target_u = target.replace('-', "_");
+    env::var_os(format!("CMAKE_GENERATOR_{target}")).is_some()
+        || env::var_os(format!("CMAKE_GENERATOR_{target_u}")).is_some()
+        || env::var_os("CMAKE_GENERATOR").is_some()
+}
+
+fn has_ninja() -> bool {
+    Command::new("ninja")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
 }
 
 fn resolve_jpegli_source(manifest_dir: &Path) -> PathBuf {

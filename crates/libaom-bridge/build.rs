@@ -27,6 +27,7 @@ fn main() {
     let profile = env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
     let is_release = profile != "debug";
     let build_type = if !is_release { "Debug" } else { "Release" };
+    let is_clang_cl = cc::Build::new().get_compiler().is_like_clang_cl();
 
     // Encoder only: no decoder, tools, tests, examples or docs, and a
     // position-independent static library because it ends up in a cdylib.
@@ -51,14 +52,14 @@ fn main() {
     if arch == "x86_64" || arch == "x86" {
         cfg.define("ENABLE_NASM", "ON");
     }
-    // Highway's HWY_BROKEN_MSVC disables AVX-512 targets on MSVC, and libaom's
+    // Highway's HWY_BROKEN_MSVC disables AVX-512 targets on cl.exe, and libaom's
     // convolve_2d_sr_hwy_avx512.cc does not build without 512-bit lanes /
-    // GCC/Clang builtins. Keep CONFIG_HIGHWAY=1 for SSE4/AVX2 and disable AVX512.
-    if target.contains("windows-msvc") {
+    // GCC/Clang builtins. With clang-cl, Highway enables AVX-512 cleanly.
+    if target.contains("windows-msvc") && !is_clang_cl {
         cfg.define("ENABLE_AVX512", "OFF");
     }
     if arch == "x86_64" && has_feature("avx2") {
-        if target.contains("windows-msvc") {
+        if target.contains("windows-msvc") && !is_clang_cl {
             cfg.cflag("/arch:AVX2");
             cfg.cxxflag("/arch:AVX2");
         } else {
@@ -73,6 +74,13 @@ fn main() {
             "MultiThreadedDLL"
         };
         cfg.define("CMAKE_MSVC_RUNTIME_LIBRARY", runtime);
+        if is_clang_cl && !has_cmake_generator(&target) {
+            if has_ninja() {
+                cfg.generator("Ninja");
+            } else {
+                cfg.generator_toolset("ClangCL");
+            }
+        }
     }
 
     let dst = cfg.build();
@@ -110,4 +118,18 @@ fn main() {
         }
     }
     build.compile("lukisan_libaom_bridge");
+}
+
+fn has_cmake_generator(target: &str) -> bool {
+    let target_u = target.replace('-', "_");
+    env::var_os(format!("CMAKE_GENERATOR_{target}")).is_some()
+        || env::var_os(format!("CMAKE_GENERATOR_{target_u}")).is_some()
+        || env::var_os("CMAKE_GENERATOR").is_some()
+}
+
+fn has_ninja() -> bool {
+    std::process::Command::new("ninja")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
 }
