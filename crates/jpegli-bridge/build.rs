@@ -87,6 +87,10 @@ fn main() {
     println!("cargo:rerun-if-env-changed=JPEGLI_SRC");
 
     let target = env::var("TARGET").expect("TARGET not set");
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let target_features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    let has_feature = |feat: &str| target_features.split(',').any(|f| f == feat);
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let jpegli_src = resolve_jpegli_source(&manifest_dir);
 
@@ -116,10 +120,8 @@ fn main() {
         "Release"
     };
 
-    let wants_static_crt = env::var("CARGO_CFG_TARGET_FEATURE")
-        .unwrap_or_default()
-        .split(',')
-        .any(|f| f == "crt-static");
+    let is_release = profile != "debug";
+    let wants_static_crt = has_feature("crt-static");
 
     // Only the encoder is linked in. Every optional component that would drag
     // in extra third-party sources is disabled explicitly; the fork renamed
@@ -154,13 +156,33 @@ fn main() {
         .define("CMAKE_POLICY_VERSION_MINIMUM", "3.5")
         .build_target("jpegli-static");
 
-    if cfg!(target_os = "windows") {
+    if target_os == "windows" {
         let rt_lib = if wants_static_crt {
             "MultiThreaded"
         } else {
             "MultiThreadedDLL"
         };
         cfg.define("CMAKE_MSVC_RUNTIME_LIBRARY", rt_lib);
+    }
+
+    if target_arch == "x86_64" && has_feature("avx2") {
+        if target.contains("windows-msvc") {
+            cfg.cflag("/arch:AVX2");
+            cfg.cxxflag("/arch:AVX2");
+        } else {
+            cfg.cflag("-mavx2");
+            cfg.cxxflag("-mavx2");
+            for (feat, flag) in [
+                ("bmi1", "-mbmi"),
+                ("bmi2", "-mbmi2"),
+                ("popcnt", "-mpopcnt"),
+            ] {
+                if has_feature(feat) {
+                    cfg.cflag(flag);
+                    cfg.cxxflag(flag);
+                }
+            }
+        }
     }
 
     if let Some(s) = sanitizer {
@@ -176,7 +198,7 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", lib_dir.display());
     println!("cargo:rustc-link-search=native={}", hwy_dir.display());
     println!("cargo:rustc-link-search=native={}", dst.display());
-    if env::consts::OS == "windows" {
+    if target_os == "windows" {
         println!(
             "cargo:rustc-link-search=native={}",
             lib_dir.join(cmake_build_type).display()
@@ -187,7 +209,7 @@ fn main() {
         );
     }
 
-    emit_system_library_hints();
+    emit_system_library_hints(&target_os);
 
     println!("cargo:rustc-link-lib=static=jpegli-static");
     println!("cargo:rustc-link-lib=static=hwy");
@@ -196,6 +218,10 @@ fn main() {
         &manifest_dir,
         &jpegli_src,
         &build_root,
+        &target,
+        &target_arch,
+        &target_features,
+        is_release,
         sanitizer,
         wants_static_crt,
     );
@@ -203,14 +229,20 @@ fn main() {
 
 /// The bridge is compiled against the generated public headers (jpeglib.h from
 /// libjpeg-turbo) plus the jpegli source root for lib/jpegli/encode.h.
+#[allow(clippy::too_many_arguments)]
 fn compile_bridge(
     manifest_dir: &Path,
     jpegli_src: &Path,
     build_root: &Path,
+    target: &str,
+    target_arch: &str,
+    target_features: &str,
+    is_release: bool,
     sanitizer: Option<Sanitizer>,
     wants_static_crt: bool,
 ) {
     let generated_include = build_root.join("lib/include/jpegli");
+    let has_feature = |feat: &str| target_features.split(',').any(|f| f == feat);
 
     let mut build = cc::Build::new();
     build
@@ -230,6 +262,27 @@ fn compile_bridge(
         .flag_if_supported("-Wno-unused-variable")
         .flag_if_supported("-Wno-unused-function")
         .flag_if_supported("-Wno-deprecated-declarations");
+
+    if is_release {
+        build.define("NDEBUG", None);
+    }
+
+    if target_arch == "x86_64" && has_feature("avx2") {
+        if target.contains("windows-msvc") {
+            build.flag("/arch:AVX2");
+        } else {
+            build.flag("-mavx2");
+            for (feat, flag) in [
+                ("bmi1", "-mbmi"),
+                ("bmi2", "-mbmi2"),
+                ("popcnt", "-mpopcnt"),
+            ] {
+                if has_feature(feat) {
+                    build.flag(flag);
+                }
+            }
+        }
+    }
 
     // Force static or dynamic CRT linkage based on Rust's own settings.
     if wants_static_crt {
@@ -275,14 +328,14 @@ fn hwy_disabled_targets_from_cache(build_root: &Path) -> Option<String> {
     }
 }
 
-fn emit_system_library_hints() {
-    if cfg!(target_os = "macos") {
+fn emit_system_library_hints(target_os: &str) {
+    if target_os == "macos" {
         println!("cargo:rustc-link-lib=c++");
-    } else if cfg!(target_os = "linux") {
+    } else if target_os == "linux" {
         println!("cargo:rustc-link-lib=stdc++");
     }
 
-    if cfg!(target_os = "windows")
+    if target_os == "windows"
         && let Ok(root) = env::var("VCPKG_ROOT")
     {
         let triplet = env::var("VCPKG_DEFAULT_TRIPLET").unwrap_or("x64-windows-static".to_string());
