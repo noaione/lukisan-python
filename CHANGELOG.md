@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Nothing yet!
+
+## [0.0.8] - 2026-12-17
+
 ### Added
 
 - **AVIF `estimate_avif_quality`:** reads the AV1 `base_q_idx` from an AVIF's first frame header and
