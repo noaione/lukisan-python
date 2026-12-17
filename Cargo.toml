@@ -45,7 +45,7 @@ png = { git = "https://github.com/image-rs/image-png.git", rev = "6f79aaacd121e6
 ] }
 
 # reading `gambaran.Image` objects
-gambaran-dasar = { git = "https://github.com/noaione/gambaran-python.git", rev = "5717c0b49c5eb0701ffa335abfb27bb0a9ac83e1", features = [
+gambaran-dasar = { git = "https://github.com/noaione/gambaran-python.git", rev = "e3efb09263568ccc198df1adcf7f2af1f9fbccba", features = [
     "python",
 ] }
 
@@ -81,7 +81,7 @@ ssimu2-lite = { version = "0.1.4", default-features = false, features = [
 ] }
 
 # Compression, serialization & text
-brotli = "9.1.5"
+brotli = "9.1.6"
 
 # Error handling
 thiserror = "2.0.21"
