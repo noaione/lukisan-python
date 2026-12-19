@@ -6,7 +6,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-Nothing yet!
+### Build
+
+- **JXL**: Bump `jixel` to 0.5.17
 
 ## [0.0.8] - 2026-12-17
 

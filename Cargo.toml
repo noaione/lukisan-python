@@ -23,7 +23,7 @@ pyo3 = { version = "0.30.1", features = ["abi3-py312", "abi3t-py315"] }
 
 ## Images & codecs
 # JXL
-jixel = { version = "0.5.16", default-features = false, features = [
+jixel = { version = "0.5.17", default-features = false, features = [
     "avx",
     "extraslow",
     "neon",
@@ -87,7 +87,7 @@ brotli = "9.1.6"
 thiserror = "2.0.21"
 
 # Build tools
-cc = "1.14.0"
+cc = "1.15.0"
 cmake = "0.1.58"
 
 [profile.release]
