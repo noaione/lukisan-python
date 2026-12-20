@@ -357,6 +357,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "lukisan"
+version = "0.0.8"
+dependencies = [
+ "brotli",
+ "gambaran-dasar",
+ "jhm17",
+ "jixel",
+ "jpegli-bridge",
+ "libaom-bridge",
+ "libwebp-bridge",
+ "maroontree",
+ "oxipng",
+ "png",
+ "ssimu2-lite",
+ "thiserror",
+ "tiff",
+]
+
+[[package]]
 name = "lukisan-python"
 version = "0.0.8"
 dependencies = [

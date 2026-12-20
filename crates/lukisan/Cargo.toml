@@ -1,0 +1,37 @@
+[package]
+name = "lukisan"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Unified Rust image encoding library (JXL, JPEG, AVIF, PNG, TIFF, WebP)"
+
+[features]
+default = ["gambaran"]
+gambaran = ["dep:gambaran-dasar"]
+
+[dependencies]
+# Images & codecs
+jixel.workspace = true
+jhm17.workspace = true
+maroontree.workspace = true
+png.workspace = true
+tiff.workspace = true
+jpegli-bridge = { path = "../jpegli-bridge" }
+libaom-bridge = { path = "../libaom-bridge" }
+libwebp-bridge = { path = "../libwebp-bridge" }
+
+# Optimization & metrics
+brotli.workspace = true
+oxipng.workspace = true
+ssimu2-lite.workspace = true
+
+# Errors
+thiserror.workspace = true
+
+# Optional gambaran image support
+gambaran-dasar = { workspace = true, optional = true }

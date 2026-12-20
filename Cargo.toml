@@ -4,6 +4,7 @@ members = [
     "crates/jpegli-bridge",
     "crates/libaom-bridge",
     "crates/libwebp-bridge",
+    "crates/lukisan",
     "crates/lukisan-python",
 ]
 
