@@ -1,15 +1,13 @@
-//! Quality estimation for WebP files.
+//! Quality estimation for WebP files delegated to `lukisan::webp`.
 
 use std::path::PathBuf;
 
-use libwebp_bridge::WebpError;
-use pyo3::exceptions::PyValueError;
+use lukisan::webp::WebpEstimate;
 use pyo3::prelude::*;
 
-use crate::source;
+use crate::errors;
 
-/// Converts a bridge estimate into the tuple the Python wrapper unpacks.
-fn unpack(estimate: libwebp_bridge::WebpEstimate) -> (bool, u8, Vec<u8>, Option<f32>) {
+fn unpack(estimate: WebpEstimate) -> (bool, u8, Vec<u8>, Option<f32>) {
     (
         estimate.lossless,
         estimate.base_q,
@@ -18,29 +16,24 @@ fn unpack(estimate: libwebp_bridge::WebpEstimate) -> (bool, u8, Vec<u8>, Option<
     )
 }
 
-/// Reads (lossless, base y_ac_qi, per-segment quantizer indices, quality) from a WebP file's VP8 frame header.
 #[pyfunction]
 pub(crate) fn estimate_webp_quantizers(
     py: Python<'_>,
     data: &[u8],
 ) -> PyResult<(bool, u8, Vec<u8>, Option<f32>)> {
     let estimate = py
-        .detach(|| libwebp_bridge::estimate_webp(data))
-        .map_err(|error| PyValueError::new_err(error.to_string()))?;
+        .detach(|| lukisan::estimate_webp_quantizers(data))
+        .map_err(|error| errors::map_error(py, error))?;
     Ok(unpack(estimate))
 }
 
-/// Reads the same values from a WebP file, loading only the first partition.
 #[pyfunction]
 pub(crate) fn estimate_webp_quantizers_path(
     py: Python<'_>,
     path: PathBuf,
 ) -> PyResult<(bool, u8, Vec<u8>, Option<f32>)> {
     let estimate = py
-        .detach(|| libwebp_bridge::estimate_webp_file(&path))
-        .map_err(|error| match error {
-            WebpError::Io { kind, message } => source::io_error(kind, message, &path),
-            other => PyValueError::new_err(other.to_string()),
-        })?;
+        .detach(|| lukisan::estimate_webp_quantizers_file(&path))
+        .map_err(|error| errors::map_path_error(py, error, &path))?;
     Ok(unpack(estimate))
 }

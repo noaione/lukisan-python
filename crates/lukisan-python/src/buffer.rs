@@ -107,10 +107,6 @@ impl InputSample {
         Ok(sample)
     }
 
-    pub(crate) fn is_float(self) -> bool {
-        self == Self::F32
-    }
-
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::U8 => "8-bit unsigned",

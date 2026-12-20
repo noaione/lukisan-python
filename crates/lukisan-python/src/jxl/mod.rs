@@ -1,10 +1,8 @@
-//! JPEG XL (jixel) encoder bindings.
+//! JPEG XL (jixel) encoder Python bindings.
 
-mod brotli;
 pub(crate) mod config;
 mod encode;
 mod fast_lossless;
-mod formats;
 mod gain_map;
 mod transcode;
 

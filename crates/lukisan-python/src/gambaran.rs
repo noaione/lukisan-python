@@ -2,6 +2,7 @@
 //! buffer protocol like any other input.
 
 use gambaran_dasar::python::YuvLayout;
+use lukisan::{YuvChroma, YuvDescriptor, YuvSubsampling};
 use pyo3::exceptions::{PyAttributeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -84,78 +85,30 @@ fn extract_layout(image: &Bound<'_, PyAny>) -> PyResult<ImageLayout> {
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Chroma {
-    S420,
-    S422,
-    S444,
-}
-
-/// How the AVIF encoders have to describe YUV planes they code as they are.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Yuv {
-    pub(crate) chroma: Chroma,
-    /// AV1 chroma_sample_position: 0 unknown, 1 left, 2 top left.
-    pub(crate) position: u8,
-    pub(crate) primaries: u8,
-    pub(crate) transfer: u8,
-    pub(crate) matrix: u8,
-    pub(crate) full_range: bool,
-}
-
-impl Yuv {
-    pub(crate) fn of(layout: &YuvLayout) -> PyResult<Self> {
-        if !matches!(layout.bit_depth, 8 | 10 | 12) {
-            return Err(PyValueError::new_err(format!(
-                "AV1 cannot take {}-bit YUV images",
-                layout.bit_depth
-            )));
-        }
-        let chroma = match layout.subsampling.as_str() {
-            "4:2:0" => Chroma::S420,
-            "4:2:2" => Chroma::S422,
-            "4:4:4" => Chroma::S444,
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "AV1 has no {other} chroma; call image.convert() first"
-                )));
-            }
-        };
-        let site = layout.chroma_site.unwrap_or_default();
-        // AV1 cannot say chroma sits right of or below its luma, as flips leave it.
-        if site.0 > 0.5 || site.1 > 0.5 {
-            return Err(PyValueError::new_err(
-                "AV1 cannot describe this chroma position; call image.convert(\"RGB\") first",
-            ));
-        }
-        // Only 4:2:0 has a field. Centred chroma has no code and stays unknown, as libavif does.
-        let position = match site {
-            (0.0, 0.5) if chroma == Chroma::S420 => 1,
-            (0.0, 0.0) if chroma == Chroma::S420 => 2,
-            _ => 0,
-        };
-        // Unstated colour is what the interleaved paths write: sRGB with bt.601.
-        let (primaries, transfer, matrix, full_range) = layout.cicp.unwrap_or((1, 13, 6, true));
-        if matrix == 0 && chroma != Chroma::S444 {
-            return Err(PyValueError::new_err("the identity matrix needs 4:4:4"));
-        }
-        Ok(Self {
-            chroma,
-            position,
-            primaries,
-            transfer,
-            // 2 is "unspecified", which is read as bt.601; say so.
-            matrix: if matrix == 2 { 6 } else { matrix },
-            full_range,
-        })
-    }
+/// Converts a `gambaran_dasar::python::YuvLayout` into a [`YuvDescriptor`].
+pub(crate) fn yuv_descriptor(layout: &YuvLayout) -> PyResult<YuvDescriptor> {
+    let subsampling = YuvSubsampling::parse(&layout.subsampling).ok_or_else(|| {
+        PyValueError::new_err(format!(
+            "AV1 has no {} chroma; call image.convert() first",
+            layout.subsampling
+        ))
+    })?;
+    Ok(YuvDescriptor {
+        width: layout.width as usize,
+        height: layout.height as usize,
+        bit_depth: layout.bit_depth,
+        alpha: layout.alpha,
+        subsampling,
+        chroma_site: layout.chroma_site,
+        cicp: layout.cicp,
+    })
 }
 
 /// Copies Y, U, V and alpha out of `image.planes`; alpha stays empty without one.
-pub(crate) fn planes<T>(
+pub(crate) fn copy_yuv_planes<T>(
     image: &Bound<'_, PyAny>,
     layout: &YuvLayout,
-    chroma: Chroma,
+    chroma: YuvChroma,
     copy: fn(&Bound<'_, PyAny>, usize, &str) -> PyResult<Vec<T>>,
 ) -> PyResult<[Vec<T>; 4]> {
     let planes: Vec<Bound<'_, PyAny>> = image.getattr("planes")?.extract()?;
@@ -164,16 +117,12 @@ pub(crate) fn planes<T>(
     }
     let (width, height) = (layout.width as usize, layout.height as usize);
     let luma = width * height;
-    let chroma = match chroma {
-        Chroma::S420 => width.div_ceil(2) * height.div_ceil(2),
-        Chroma::S422 => width.div_ceil(2) * height,
-        Chroma::S444 => luma,
-    };
+    let chroma_len = chroma.plane_samples(width, height);
     let mut copied: [Vec<T>; 4] = Default::default();
     for ((target, plane), size) in copied
         .iter_mut()
         .zip(&planes)
-        .zip([luma, chroma, chroma, luma])
+        .zip([luma, chroma_len, chroma_len, luma])
     {
         *target = copy(plane, size, "a YUV plane")?;
     }

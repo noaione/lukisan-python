@@ -1,12 +1,11 @@
-//! JPEG (jpegli) encoder bindings.
+//! JPEG (jpegli) encoder Python bindings.
 
 mod config;
 mod encode;
 mod estimate;
-mod formats;
 mod optimize;
 
-use jpegli_bridge::Scan;
+use lukisan::jpegli::Scan;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 
@@ -29,10 +28,9 @@ pub(crate) fn parse_scan_script(value: &Bound<'_, PyAny>) -> PyResult<Vec<Scan>>
         .collect())
 }
 
-/// Returns (jpegli version, libjpeg ABI version, git sha) of the JPEG encoder.
 #[pyfunction]
 fn jpegli_version() -> (String, u32, Option<&'static str>) {
-    let version = jpegli_bridge::get_version();
+    let version = lukisan::jpegli::version();
     (
         version.version_string(),
         version.libjpeg_version,
@@ -40,13 +38,11 @@ fn jpegli_version() -> (String, u32, Option<&'static str>) {
     )
 }
 
-/// Maps a libjpeg-style quality (1..100) onto jpegli's butteraugli distance.
 #[pyfunction]
 fn quality_to_distance(quality: u8) -> f32 {
-    jpegli_bridge::quality_to_distance(quality)
+    lukisan::jpegli::quality_to_distance(quality)
 }
 
-/// Registers the JPEG entry points on the native module.
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(encode::encode_jpeg, module)?)?;
     module.add_function(wrap_pyfunction!(optimize::optimize_jpeg, module)?)?;

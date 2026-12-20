@@ -379,19 +379,9 @@ dependencies = [
 name = "lukisan-python"
 version = "0.0.8"
 dependencies = [
- "brotli",
  "gambaran-dasar",
- "jhm17",
- "jixel",
- "jpegli-bridge",
- "libaom-bridge",
- "libwebp-bridge",
- "maroontree",
- "oxipng",
- "png",
+ "lukisan",
  "pyo3",
- "ssimu2-lite",
- "tiff",
 ]
 
 [[package]]

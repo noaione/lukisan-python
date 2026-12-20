@@ -11,24 +11,9 @@ rust-version.workspace = true
 description = "Safe Python bindings to jixel and jpegli-redux project"
 
 [dependencies]
-# Python bridge
+lukisan = { path = "../lukisan" }
 pyo3.workspace = true
 gambaran-dasar = { workspace = true, features = ["python"] }
-
-# Images & codecs
-jixel.workspace = true
-jhm17.workspace = true
-maroontree.workspace = true
-png.workspace = true
-tiff.workspace = true
-jpegli-bridge = { path = "../jpegli-bridge" }
-libaom-bridge = { path = "../libaom-bridge" }
-libwebp-bridge = { path = "../libwebp-bridge" }
-
-# Optimization & metrics
-brotli.workspace = true
-oxipng.workspace = true
-ssimu2-lite.workspace = true
 
 [lib]
 name = "_lukisan"

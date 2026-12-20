@@ -1,25 +1,14 @@
-//! lukisan entry point for JPEG encoding.
+//! lukisan-python entry point for jpegli JPEG encoding.
 
-use pyo3::exceptions::PyValueError;
+use lukisan::SampleType;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
-use jpegli_bridge::JpegError;
-
 use crate::buffer;
 use crate::errors;
-use crate::jpegli::config::JpegSettings;
+use crate::jpegli::config;
 use crate::options;
-use crate::sample::SampleType;
 
-pub(crate) fn map_error(py: Python<'_>, error: JpegError) -> PyErr {
-    match error {
-        JpegError::Jpegli { code, message } => errors::jpegli(py, code, message),
-        other => PyValueError::new_err(other.to_string()),
-    }
-}
-
-/// Encodes an interleaved pixel buffer into a baseline or progressive JPEG.
 #[pyfunction]
 #[pyo3(signature = (data, width, height, options))]
 pub(crate) fn encode_jpeg(
@@ -30,32 +19,23 @@ pub(crate) fn encode_jpeg(
     options: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyBytes>> {
     let options_dict = options::as_dict(options, "the jpegli options")?;
-    let settings = JpegSettings::parse(options_dict, width, height)?;
+    let encoder = config::parse_encoder(py, options_dict, width, height)?;
+    let expected = encoder
+        .expected_samples(width, height)
+        .map_err(|error| errors::map_error(py, error))?;
 
-    if width == 0 || height == 0 {
-        return Err(PyValueError::new_err("width and height must be non-zero"));
-    }
-    if width > 65500 || height > 65500 {
-        return Err(PyValueError::new_err(
-            "image dimensions must not exceed 65500",
-        ));
-    }
-    let expected = width
-        .checked_mul(height)
-        .and_then(|samples| samples.checked_mul(settings.format.channels()))
-        .ok_or_else(|| PyValueError::new_err("width * height * channels overflows"))?;
-
-    let bytes = match settings.format.sample() {
+    let bytes = match encoder.format().sample_type() {
         SampleType::U8 => {
-            buffer::with_u8(py, data, expected, move |pixels| settings.encode_u8(pixels))?
+            buffer::with_u8(py, data, expected, move |pixels| encoder.encode_u8(pixels))?
         }
-        SampleType::U16 => buffer::with_u16(py, data, expected, move |pixels| {
-            settings.encode_u16(pixels)
-        })?,
-        SampleType::F32 => buffer::with_f32(py, data, expected, move |pixels| {
-            settings.encode_f32(pixels)
-        })?,
+        SampleType::U16 => {
+            buffer::with_u16(py, data, expected, move |pixels| encoder.encode_u16(pixels))?
+        }
+        SampleType::F32 => {
+            buffer::with_f32(py, data, expected, move |pixels| encoder.encode_f32(pixels))?
+        }
+        _ => unreachable!("JpegFormat only uses U8, U16, or F32"),
     };
-    let output = bytes.map_err(|error| map_error(py, error))?;
-    Ok(PyBytes::new(py, &output.data).unbind())
+    let output = bytes.map_err(|error| errors::map_error(py, error))?;
+    Ok(PyBytes::new(py, &output).unbind())
 }

@@ -2,11 +2,17 @@
 
 use std::path::Path;
 
-use libaom_bridge::{AvifEstimate, Tune};
+use libaom_bridge::{AomError, AvifEstimate, Tune};
 
-use crate::Result;
-use crate::libaom::config::map_aom_error;
 use crate::maroontree;
+use crate::{Error, Result};
+
+fn map_estimate_error(error: AomError) -> Error {
+    match error {
+        AomError::Io { kind, message } => Error::Io { kind, message },
+        other => Error::InvalidInput(other.to_string()),
+    }
+}
 
 /// AVIF encoder whose quality curve maps `base_q_idx` back to a quality number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -45,7 +51,7 @@ pub fn estimate_quality(
     encoder: AvifEncoder,
     tune: Tune,
 ) -> Result<AvifQualityEstimate> {
-    let estimate = libaom_bridge::estimate_avif(data, Some(tune)).map_err(map_aom_error)?;
+    let estimate = libaom_bridge::estimate_avif(data, Some(tune)).map_err(map_estimate_error)?;
     Ok(finish(estimate, encoder))
 }
 
@@ -56,6 +62,6 @@ pub fn estimate_quality_file(
     tune: Tune,
 ) -> Result<AvifQualityEstimate> {
     let estimate =
-        libaom_bridge::estimate_avif_file(path.as_ref(), Some(tune)).map_err(map_aom_error)?;
+        libaom_bridge::estimate_avif_file(path.as_ref(), Some(tune)).map_err(map_estimate_error)?;
     Ok(finish(estimate, encoder))
 }

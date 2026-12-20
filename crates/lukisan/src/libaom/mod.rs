@@ -4,7 +4,7 @@ mod config;
 mod encode;
 mod estimate;
 
-pub use config::{LibaomEncoder, LibaomOptions, LibaomTiling};
+pub use config::{DEFAULT_QUALITY, DEFAULT_SPEED, LibaomEncoder, LibaomOptions, LibaomTiling};
 pub use encode::{encode, encode_yuv};
 pub use estimate::{AvifEncoder, AvifQualityEstimate, estimate_quality, estimate_quality_file};
 

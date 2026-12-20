@@ -1,16 +1,16 @@
-//! lukisan entry point for the libwebp WebP encoder.
+//! lukisan-python entry point for WebP encoding.
 
 use gambaran_dasar::python::YuvLayout;
+use lukisan::YuvChroma;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
 use crate::buffer;
 use crate::errors;
-use crate::gambaran::{Chroma, planes};
+use crate::gambaran::{copy_yuv_planes, yuv_descriptor};
 use crate::options;
-use crate::webp::config::WebpSettings;
+use crate::webp::config;
 
-/// Encodes an interleaved 8-bit pixel buffer into a WebP file.
 #[pyfunction]
 #[pyo3(signature = (data, width, height, options))]
 pub(crate) fn encode_webp(
@@ -21,24 +21,18 @@ pub(crate) fn encode_webp(
     options: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyBytes>> {
     let options_dict = options::as_dict(options, "the webp options")?;
-    let settings = WebpSettings::parse(options_dict)?;
-    let expected = settings.check_size(width, height)?;
+    let encoder = config::parse_encoder(py, options_dict)?;
+    let expected = encoder
+        .expected_samples(width, height)
+        .map_err(|error| errors::map_error(py, error))?;
 
     let output = buffer::with_u8(py, data, expected, |pixels| {
-        libwebp_bridge::encode(
-            pixels,
-            width,
-            height,
-            settings.layout,
-            &settings.config,
-            &settings.metadata,
-        )
+        encoder.encode(pixels, width, height)
     })?;
-    let output = output.map_err(|error| errors::webp(error.to_string()))?;
+    let output = output.map_err(|error| errors::map_error(py, error))?;
     Ok(PyBytes::new(py, &output).unbind())
 }
 
-/// Encodes the planes of a YUV `gambaran.Image` without converting them.
 #[pyfunction]
 #[pyo3(signature = (image, options))]
 pub(crate) fn encode_webp_yuv(
@@ -47,21 +41,19 @@ pub(crate) fn encode_webp_yuv(
     options: &Bound<'_, PyAny>,
 ) -> PyResult<Py<PyBytes>> {
     let options_dict = options::as_dict(options, "the webp options")?;
-    let settings = WebpSettings::parse(options_dict)?;
+    let encoder = config::parse_encoder(py, options_dict)?;
     let layout: YuvLayout = image.extract()?;
-    settings.check_planes(&layout)?;
-    let (width, height) = (layout.width as usize, layout.height as usize);
-    settings.check_size(width, height)?;
-    let mut planes = planes(image, &layout, Chroma::S420, buffer::copy_u8)?;
-    let output = py.detach(|| {
-        libwebp_bridge::encode_yuv420(
-            &mut planes,
-            width,
-            height,
-            &settings.config,
-            &settings.metadata,
-        )
-    });
-    let output = output.map_err(|error| errors::webp(error.to_string()))?;
+    let descriptor = yuv_descriptor(&layout)?;
+    encoder
+        .check_yuv_planes(&descriptor)
+        .map_err(|error| errors::map_error(py, error))?;
+    encoder
+        .expected_samples(descriptor.width, descriptor.height)
+        .map_err(|error| errors::map_error(py, error))?;
+
+    let planes = copy_yuv_planes(image, &layout, YuvChroma::S420, buffer::copy_u8)?;
+    let output = py
+        .detach(|| encoder.encode_yuv(&descriptor, planes))
+        .map_err(|error| errors::map_error(py, error))?;
     Ok(PyBytes::new(py, &output).unbind())
 }
