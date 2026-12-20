@@ -6,6 +6,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Crate split:** split into `crates/lukisan` (a pure-Rust library crate with no PyO3
+  dependency and an optional `gambaran` feature supporting `Raster`, `Picture`, and
+  `ImageInfo`) and `crates/lukisan-python` (a thin PyO3 wrapper). The Python package name,
+  wheel distribution name, and `import lukisan` API are unchanged.
+
 ### Build
 
 - **JXL**: Bump `jixel` to 0.5.17

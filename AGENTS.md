@@ -21,8 +21,11 @@ pillow, anything else).
 
 - rust workspace: `crates/jpegli-bridge` (C++ bridge and CMake build),
   `crates/libaom-bridge` (C bridge, CMake build, colour conversion and the
-  AVIF writer) and `crates/lukisan` (the pyo3 module).
-- python distribution: `lukisan`, sources in `crates/lukisan/src-maturin/lukisan`.
+  AVIF writer), `crates/libwebp-bridge` (safe libwebp wrapper),
+  `crates/lukisan` (pure-Rust encoding library, `#![forbid(unsafe_code)]`,
+  optional `gambaran` feature), and `crates/lukisan-python` (thin pyo3 module
+  exposing the `lukisan` Python package).
+- python distribution: `lukisan`, sources in `crates/lukisan-python/src-maturin/lukisan`.
 - vendored encoder: `third_party/jpegli-redux` as a git submodule with its own
   submodules (highway, lcms, libjpeg-turbo), and `third_party/libaom` (v3.15.3).
 - python 3.12 or newer. the module is stable-ABI (`abi3-py312`) plus a
@@ -45,8 +48,9 @@ these are direct instructions from the maintainer. follow them literally.
   libaom in `crates/lukisan/src/libaom/`,
   png in `crates/lukisan/src/png/`,
   tiff in `crates/lukisan/src/tiff/`,
-  webp in `crates/lukisan/src/webp/`. shared helpers (buffers, options, samples, errors)
-  live directly in `crates/lukisan/src/`.
+  webp in `crates/lukisan/src/webp/`. shared helpers (error, pixels, yuv, metrics, optimize, gambaran)
+  live directly in `crates/lukisan/src/`. thin pyo3 dict/buffer wrappers mirror
+  the same per-encoder split under `crates/lukisan-python/src/`.
 - **format with the project tools.** clang-format for C/C++ (`.clang-format` at the
   root, `third_party/*` ignored), `cargo fmt --all` for Rust, `ruff check` and
   `ruff format` for Python, `pyrefly` for types. install them into `.venv` at the
@@ -74,13 +78,16 @@ these are direct instructions from the maintainer. follow them literally.
   a code plus a message. nothing throws across the boundary.
 - `crates/jpegli-bridge/src/`: the safe Rust side. `ffi.rs` mirrors the C structs
   with `#[repr(C)]`, `config.rs` validates and drives the encode.
-- `crates/lukisan/src/lib.rs`: the `#[pymodule]`, registers the jxl, jpegli,
-  metrics, errors and version items.
-- `crates/lukisan/src/gambaran.rs`: reads a `gambaran.Image` through
-  `gambaran-dasar` (a git dependency pinned to one commit); the
-  python side is `lukisan/gambaran.py`.
+- `crates/lukisan/src/lib.rs`: pure-Rust library root (`#![forbid(unsafe_code)]`, zero pyo3),
+  re-exports errors, pixels, yuv, encoders, optimizers, metrics, and estimators.
+- `crates/lukisan/src/gambaran.rs`: optional `gambaran` feature (`gambaran-dasar` without
+  `python` feature) wrapping `Raster`, `Picture`, and `ImageInfo` across all eight encoders.
+- `crates/lukisan-python/src/lib.rs`: the `#[pymodule]`, registers the thin pyo3 wrappers
+  for jxl, jpegli, jhm17, maroontree, libaom, png, tiff, webp, metrics, errors, and version items.
+- `crates/lukisan-python/src/gambaran.rs`: reads a `gambaran.Image` through
+  `gambaran-dasar` (`features = ["python"]`); the python side is `lukisan/gambaran.py`.
 - `crates/lukisan/src/metrics.rs`: `ssimulacra2` over decoded RGB via
-  `ssimu2-lite`; encoder agnostic, shares the paired-buffer helpers.
+  `ssimu2-lite`; encoder agnostic.
 - `crates/lukisan/src/optimize.rs`: `optimize_png` through oxipng (workspace
   dependency, no CLI features); returns the original bytes when it cannot
   shrink the file.
@@ -88,16 +95,15 @@ these are direct instructions from the maintainer. follow them literally.
   `jpegli_bridge::optimize_jpeg` (coefficient transcode + scan search).
 - `.cargo/config.toml`: per-target `rustflags`. x86-64 builds use the AVX2
   baseline (see the pitfalls).
-- `crates/lukisan/src/buffer.rs`: `with_u8`/`with_u16`/`with_f32`. checks length,
+- `crates/lukisan-python/src/buffer.rs`: `with_u8`/`with_u16`/`with_f32`. checks length,
   contiguity and dtype, then runs the encode outside the GIL. read-only buffers are
   read in place, writable ones are copied once.
-- `crates/lukisan/src/options.rs`: dict accessors, unknown-key detection and choice
-  tables. every option name lives in `JXL_KEYS` or `JPEG_KEYS` in the matching
-  `config.rs`.
-- `crates/lukisan/src/jxl/`, `crates/lukisan/src/jpegli/` and
-  `crates/lukisan/src/jhm17/`: formats, config, encode, and the jxl-only extras
-  (gain maps, brotli, transcoding, fast lossless).
-- `crates/lukisan/src-maturin/lukisan/`: the python package. dataclasses in
+- `crates/lukisan-python/src/options.rs`: dict accessors, unknown-key detection and choice
+  tables. every option name lives in `*_KEYS` in the matching `config.rs`.
+- `crates/lukisan/src/jxl/`, `crates/lukisan/src/jpegli/`, `crates/lukisan/src/jhm17/`, etc.:
+  options, validated encoders, encode, and the jxl-only extras (gain maps, brotli, transcoding,
+  fast lossless).
+- `crates/lukisan-python/src-maturin/lukisan/`: the python package. dataclasses in
   `jxl.py`/`jpeg.py`, enums in `enums.py`, exceptions re-exported in `errors.py`,
   lazy helpers in `_util.py`, the pillow facade in `pillow.py`, the native stub in
   `_lukisan.pyi`.
@@ -164,11 +170,11 @@ these are direct instructions from the maintainer. follow them literally.
 ## testing
 
 ```console
-cd crates/lukisan
+cd crates/lukisan-python
 ../../.venv/bin/python -m pytest -q
 ```
 
-- tests live in `crates/lukisan/tests`. shared image builders, jpeg marker parsing
+- tests live in `crates/lukisan-python/tests`. shared image builders, jpeg marker parsing
   and the `djxl` helper are in `tests/helpers.py`.
 - anything that decodes our output uses libjxl's `djxl` and is marked with
   `@requires_djxl`, so the suite passes without it.
@@ -176,8 +182,8 @@ cd crates/lukisan
   the compressor, not in globals, and the suite has to hold that true.
 - add a regression test for every bug you fix. the pillow `__getattr__` recursion and
   the nondeterministic subsampling were both found by running the examples.
-- rust side: `cargo test -p jpegli-bridge` for the bridge, plus the pytest suite for
-  the python surface.
+- rust side: `cargo test -p lukisan -p jpegli-bridge -p libaom-bridge` (plus
+  `cargo test -p lukisan --no-default-features`), and the pytest suite for the python surface.
 
 ## docs
 

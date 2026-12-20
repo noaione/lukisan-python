@@ -10,16 +10,26 @@ The package is two encoders, two languages, one Python module.
         ffi/bridge.h          the C ABI (plain structs only)
         ffi/bridge.cc         all libjpeg-specific logic
         src/                  safe Rust API, config, errors
-      lukisan/                the Python extension
-        src/                  the pyo3 module (Rust)
+      libaom-bridge/          C bridge, colour conversion, AVIF writer
+      libwebp-bridge/         safe libwebp wrapper
+      lukisan/                pure-Rust encoding library (no pyo3)
+        src/
           jxl/                jixel-specific: formats, config, gain maps, ...
-          jpegli/             jpegli-specific: formats, config, encode
+          jpegli/             jpegli-specific: formats, config, encode, optimize
           jhm17/              jhm17-specific: formats, config, encode
           maroontree/         AVIF-specific: config, encode
-          libaom/             libaom AVIF: config, encode
-          buffer.rs           buffer-protocol helpers
-          options.rs          dict option helpers
+          libaom/             libaom AVIF: config, encode, estimate
+          png/                PNG encoding
+          tiff/               TIFF encoding
+          webp/               WebP encoding and estimate
+          error.rs            unified Error and Result
+          pixels.rs           SampleType and Pixels slice wrapper
+          yuv.rs              YuvDescriptor and validation
+          gambaran.rs         optional gambaran_dasar Raster/Picture adapter
+          optimize.rs         oxipng PNG optimizer and JPEG re-exports
           metrics.rs          ssimulacra2 over decoded RGB
+      lukisan-python/         thin pyo3 extension exposing the `lukisan` Python package
+        src/                  dict/buffer parsing delegating to `lukisan`
         src-maturin/lukisan/  the Python package (dataclasses, enums, stubs)
         tests/                pytest suite, decodes with djxl when available
     third_party/jpegli-redux  git submodule (with its own submodules)
@@ -126,7 +136,12 @@ conversion, so both live in Rust:
 - x86-64 builds pass `ENABLE_NASM=ON` so libaom builds its assembly kernels,
   which means nasm has to be installed there.
 
-## Rust layers in `crates/lukisan`
+## Rust layers in `crates/lukisan` and `crates/lukisan-python`
+
+`crates/lukisan` holds all pure-Rust encoder options, validation, encoding,
+optimization, metrics, quality estimation, and the optional `gambaran` adapter
+(`#![forbid(unsafe_code)]`, zero PyO3 dependency). `crates/lukisan-python` is a
+thin PyO3 layer that maps Python buffers and option dicts into `lukisan` calls.
 
 | File | Role |
 | --- | --- |
@@ -208,7 +223,7 @@ sources live in a git submodule that a source distribution would not carry.
 
 ```bash
 git submodule update --init --recursive
-cd crates/lukisan
+cd crates/lukisan-python
 VIRTUAL_ENV="$PWD/../../.venv" \
   uv run --no-project --python "$PWD/../../.venv" maturin develop
 uv run --no-project --python ../../.venv python -m pytest -q

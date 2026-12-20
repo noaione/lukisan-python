@@ -387,7 +387,7 @@ git submodule update --init --recursive
 uv venv .venv --python 3.12
 uv pip install --python .venv maturin pytest numpy pillow
 
-cd crates/lukisan
+cd crates/lukisan-python
 VIRTUAL_ENV="$PWD/../../.venv" \
   uv run --no-project --python "$PWD/../../.venv" maturin develop
 uv run --no-project --python ../../.venv python -m pytest -q
@@ -396,9 +396,23 @@ uv run --no-project --python ../../.venv python -m pytest -q
 The first build compiles Highway, `jpegli-redux`, and `libaom` via CMake, so
 expect it to take a few minutes.
 
+### Using from Rust
+
+The pure-Rust `lukisan` crate (`crates/lukisan`, no PyO3 dependency, `#![forbid(unsafe_code)]`)
+can be used directly with interleaved pixel slices or (with the default `gambaran` feature)
+`gambaran_dasar` `Raster` / `Picture` values:
+
+```rust
+use lukisan::{jxl, png};
+
+let rgb = vec![128u8; 16 * 16 * 3];
+let png_bytes = png::encode(&rgb, 16, 16, &png::PngOptions::default())?;
+let jxl_bytes = jxl::encode(&rgb, 16, 16, &jxl::JxlOptions::default().with_distance(1.5))?;
+```
+
 Code formatting and checks use `cargo fmt` and `cargo clippy` for Rust,
 `.clang-format` for C/C++, and `ruff` + `pyrefly` for Python (configured in
-`crates/lukisan/pyproject.toml`).
+`crates/lukisan-python/pyproject.toml`).
 
 ## License
 

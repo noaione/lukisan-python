@@ -24,8 +24,9 @@ GITHUB_TOKEN with contents: write.
 
 ## Cutting a release
 
-1. Bump the version in the workspace Cargo.toml (crates/lukisan reads it from
-   version.workspace = true) and add a matching section to CHANGELOG.md.
+1. Bump the version in the workspace Cargo.toml (both crates/lukisan and
+   crates/lukisan-python read it from version.workspace = true) and add a
+   matching section to CHANGELOG.md.
 2. Commit and tag: git tag v0.0.1 && git push origin v0.0.1.
 3. The release workflow builds four platform wheels (manylinux, musllinux,
    macOS arm64, Windows x64) for three interpreters each:
