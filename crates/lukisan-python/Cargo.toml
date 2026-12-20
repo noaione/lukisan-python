@@ -1,5 +1,5 @@
 [package]
-name = "lukisan"
+name = "lukisan-python"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -13,7 +13,7 @@ description = "Safe Python bindings to jixel and jpegli-redux project"
 [dependencies]
 # Python bridge
 pyo3.workspace = true
-gambaran-dasar.workspace = true
+gambaran-dasar = { workspace = true, features = ["python"] }
 
 # Images & codecs
 jixel.workspace = true

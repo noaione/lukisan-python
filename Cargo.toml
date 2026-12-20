@@ -4,7 +4,7 @@ members = [
     "crates/jpegli-bridge",
     "crates/libaom-bridge",
     "crates/libwebp-bridge",
-    "crates/lukisan",
+    "crates/lukisan-python",
 ]
 
 [workspace.package]
@@ -45,9 +45,7 @@ png = { git = "https://github.com/image-rs/image-png.git", rev = "6f79aaacd121e6
 ] }
 
 # reading `gambaran.Image` objects
-gambaran-dasar = { git = "https://github.com/noaione/gambaran-python.git", rev = "e3efb09263568ccc198df1adcf7f2af1f9fbccba", features = [
-    "python",
-] }
+gambaran-dasar = { git = "https://github.com/noaione/gambaran-python.git", rev = "cc2570a0ac41df85e885b33539fd69f857f8148b" }
 
 # TIFF; only the compressors the encoder can write
 tiff = { version = "0.11.3", default-features = false, features = [

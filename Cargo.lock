@@ -194,7 +194,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 [[package]]
 name = "gambaran-dasar"
 version = "0.0.3"
-source = "git+https://github.com/noaione/gambaran-python.git?rev=e3efb09263568ccc198df1adcf7f2af1f9fbccba#e3efb09263568ccc198df1adcf7f2af1f9fbccba"
+source = "git+https://github.com/noaione/gambaran-python.git?rev=cc2570a0ac41df85e885b33539fd69f857f8148b#cc2570a0ac41df85e885b33539fd69f857f8148b"
 dependencies = [
  "pyo3",
  "thiserror",
@@ -357,7 +357,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
-name = "lukisan"
+name = "lukisan-python"
 version = "0.0.8"
 dependencies = [
  "brotli",
