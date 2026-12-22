@@ -835,7 +835,8 @@ pub struct OptimizeConfig {
     pub keep_icc: bool,
     /// Copy the Exif payload (APP1 `Exif`).
     pub keep_exif: bool,
-    /// Copy the XMP payload (APP1 `http://ns.adobe.com/xap/1.0/`).
+    /// Copy the XMP payload (APP1 `http://ns.adobe.com/xap/1.0/` and its
+    /// `http://ns.adobe.com/xmp/extension/` continuation).
     pub keep_xmp: bool,
     /// Copy comments (COM).
     pub keep_comments: bool,

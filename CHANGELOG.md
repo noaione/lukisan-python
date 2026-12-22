@@ -25,6 +25,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   instead of coming back as an intact-looking file with the missing part blanked out.
 - **libaom on more than 64 cores:** `threads` is capped at libaom's limit of 64, so the default no longer
   fails with "encoder initialisation failed" on such machines.
+- **`optimize_jpeg` always drops what you ask it to:** `keep_exif=False` and the other `keep_*` options now
+  hold when the rewrite cannot shrink the file, which used to return the source with its metadata, and
+  `keep_xmp=False` also removes extended XMP.
 
 ### Build
 

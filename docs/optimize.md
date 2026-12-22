@@ -77,7 +77,7 @@ result yields exactly the same pixels.
 | `restart_interval` | `0` | MCU restart interval; 0 disables restart markers. |
 | `keep_icc` | `True` | Copy the ICC profile (APP2 `ICC_PROFILE`). |
 | `keep_exif` | `True` | Copy the Exif payload (APP1 `Exif`). |
-| `keep_xmp` | `True` | Copy the XMP payload (APP1 XMP). |
+| `keep_xmp` | `True` | Copy the XMP payload (APP1 XMP, extended XMP included). |
 | `keep_comments` | `True` | Copy the COM comments. |
 | `threads` | none | Worker threads for `progressive_search`; `None` or `0` is auto, `1` is serial. |
 | `grayscale` | `False` | Drop chroma losslessly (`jpegtran -grayscale`), keeping only Y. |
@@ -99,6 +99,8 @@ Notes:
   arithmetic-coded (SOF9/SOF10) files raise `JpegliError`.
 - Truncated files, which end before their EOI marker, raise `JpegliError`: the
   rewrite would look intact and hide the missing data.
+- A `keep_*` option set to `False` always holds: when the rewrite cannot shrink the
+  file, the source comes back without those segments.
 - Markers are preserved exactly; the JFIF and Adobe markers are not
   duplicated. RGB conversion replaces JFIF and removes the RGB Adobe marker
   so the result signals YCbCr correctly.

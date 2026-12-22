@@ -275,6 +275,36 @@ def test_jpeg_drops_selected_markers() -> None:
     assert Image.open(io.BytesIO(optimized)).tobytes() == Image.open(io.BytesIO(source)).tobytes()
 
 
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"progressive_search": False, "progressive_level": 0}, {"convert_rgb": True}],
+    ids=["search", "larger-rewrite", "convert-rgb"],
+)
+def test_jpeg_drops_markers_from_every_result(options: dict[str, object]) -> None:
+    pixels = Image.frombytes("RGB", (64, 64), rgb_image(64, 64))
+    plain = lukisan.optimize_jpeg(jpeg_bytes(pixels, quality=90))
+    payloads = {
+        "keep_exif": (0xE1, b"Exif\0\0secret-exif"),
+        "keep_xmp": (0xE1, b"http://ns.adobe.com/xap/1.0/\0secret-xmp"),
+        "keep_icc": (0xE2, b"ICC_PROFILE\0\1\1secret-icc"),
+        "keep_comments": (0xFE, b"secret-comment"),
+    }
+    extended = (0xE1, b"http://ns.adobe.com/xmp/extension/\0" + bytes(40) + b"secret-extended")
+    segments = b"".join(
+        bytes([0xFF, marker]) + (len(payload) + 2).to_bytes(2, "big") + payload
+        for marker, payload in [*payloads.values(), extended]
+    )
+    source = plain[:2] + segments + plain[2:]
+    for option, (_, payload) in payloads.items():
+        result = lukisan.optimize_jpeg(source, **{option: False}, **options)
+        assert payload not in result
+        assert (extended[1] in result) == (option != "keep_xmp")
+        for other, (_, kept) in payloads.items():
+            assert (kept in result) == (other != option), other
+        assert len(result) < len(source)
+        assert Image.open(io.BytesIO(result)).tobytes() == Image.open(io.BytesIO(source)).tobytes()
+
+
 def test_jpeg_optimize_huffman_off_and_unknown_option() -> None:
     pixels = smooth_rgb_image(48, 48)
     source = lukisan.encode_jpeg(pixels, 48, 48, quality=90)

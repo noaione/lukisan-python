@@ -765,7 +765,8 @@ bool has_xyb_icc(const jpeg_saved_marker_ptr marker_list)
     return false;
 }
 
-/* Decides whether an optimizer keeps a marker, by category. */
+/* Decides whether an optimizer keeps a marker, by category. `strip_metadata` in the
+ * lukisan crate applies the same rules to a file that is returned as it came. */
 bool keep_marker(const jpeg_saved_marker_ptr saved, const lukisan_optimize_config *config,
                  bool drop_icc)
 {
@@ -783,7 +784,8 @@ bool keep_marker(const jpeg_saved_marker_ptr saved, const lukisan_optimize_confi
         {
             return config->keep_exif != 0;
         }
-        if (marker_starts_with(saved, "http://ns.adobe.com/xap/1.0/", 29))
+        if (marker_starts_with(saved, "http://ns.adobe.com/xap/1.0/", 29) ||
+            marker_starts_with(saved, "http://ns.adobe.com/xmp/extension/", 35))
         {
             return config->keep_xmp != 0;
         }

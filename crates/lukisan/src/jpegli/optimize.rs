@@ -79,14 +79,61 @@ impl JpegOptimizeOptions {
     }
 }
 
-/// Optimizes an existing JPEG, returning the original bytes when lossless
-/// optimization cannot shrink the file.
+/// Removes the segments the `keep_*` options drop, by the rules of the bridge's
+/// `keep_marker`. Like a rewrite, it also ends the file at its EOI marker.
+fn strip_metadata(data: Vec<u8>, config: &OptimizeConfig) -> Vec<u8> {
+    if config.keep_icc && config.keep_exif && config.keep_xmp && config.keep_comments {
+        return data;
+    }
+    let dropped = |marker: u8, payload: &[u8]| match marker {
+        0xFE => !config.keep_comments,
+        0xE1 if payload.starts_with(b"Exif\0\0") => !config.keep_exif,
+        0xE1 if payload.starts_with(b"http://ns.adobe.com/xap/1.0/\0")
+            || payload.starts_with(b"http://ns.adobe.com/xmp/extension/\0") =>
+        {
+            !config.keep_xmp
+        }
+        0xE2 if payload.starts_with(b"ICC_PROFILE\0") => !config.keep_icc,
+        _ => false,
+    };
+    let mut output = Vec::with_capacity(data.len());
+    let mut pos = 0;
+    while let Some(&[first, marker, ..]) = data.get(pos..).filter(|rest| rest.len() >= 2) {
+        // Entropy-coded data, stuffed and fill bytes, and the markers without a length.
+        if first != 0xFF || matches!(marker, 0x00 | 0x01 | 0xD0..=0xD8 | 0xFF) {
+            output.push(first);
+            pos += 1;
+            continue;
+        }
+        if marker == 0xD9 {
+            output.extend([first, marker]);
+            return output;
+        }
+        let Some(&[high, low]) = data.get(pos + 2..pos + 4) else {
+            break;
+        };
+        let end = pos + 2 + usize::from(u16::from_be_bytes([high, low]));
+        let Some(payload) = data.get(pos + 4..end) else {
+            break;
+        };
+        if !dropped(marker, payload) {
+            output.extend_from_slice(&data[pos..end]);
+        }
+        pos = end;
+    }
+    output.extend_from_slice(&data[pos..]);
+    output
+}
+
+/// Optimizes an existing JPEG. When lossless optimization cannot shrink the
+/// file, returns the original bytes without the metadata the options drop.
 pub fn optimize(data: &[u8], options: &JpegOptimizeOptions) -> Result<Vec<u8>> {
     let config = options.build()?;
     let output = jpegli_bridge::optimize_jpeg(data, &config).map_err(map_jpeg_error)?;
-    if config.grayscale || config.convert_rgb || output.len() < data.len() {
-        Ok(output)
+    let best = if config.grayscale || config.convert_rgb || output.len() < data.len() {
+        output
     } else {
-        Ok(data.to_vec())
-    }
+        data.to_vec()
+    };
+    Ok(strip_metadata(best, &config))
 }
