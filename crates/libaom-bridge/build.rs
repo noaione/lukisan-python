@@ -27,7 +27,13 @@ fn main() {
     let wants_static_crt = has_feature("crt-static");
     let profile = env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
     let is_release = profile != "debug";
-    let build_type = if !is_release { "Debug" } else { "Release" };
+    // Never -O0: libaom 3.15.3 with CONFIG_HIGHWAY under clang 23 emits corrupt AV1 frames
+    // there (and is 5-10x slower), and cmake-rs's explicit profile ignores OPT_LEVEL.
+    let build_type = if is_release {
+        "Release"
+    } else {
+        "RelWithDebInfo"
+    };
     let is_clang_cl = cc::Build::new().get_compiler().is_like_clang_cl();
 
     // Encoder only: no decoder, tools, tests, examples or docs, and a
