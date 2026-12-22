@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+from typing import Any
 
 import pytest
 from helpers import count_scans, frame_info, jpeg_segments, rgb_image, smooth_rgb_image
@@ -280,7 +281,7 @@ def test_jpeg_drops_selected_markers() -> None:
     [{}, {"progressive_search": False, "progressive_level": 0}, {"convert_rgb": True}],
     ids=["search", "larger-rewrite", "convert-rgb"],
 )
-def test_jpeg_drops_markers_from_every_result(options: dict[str, object]) -> None:
+def test_jpeg_drops_markers_from_every_result(options: dict[str, Any]) -> None:
     pixels = Image.frombytes("RGB", (64, 64), rgb_image(64, 64))
     plain = lukisan.optimize_jpeg(jpeg_bytes(pixels, quality=90))
     payloads = {
@@ -296,7 +297,8 @@ def test_jpeg_drops_markers_from_every_result(options: dict[str, object]) -> Non
     )
     source = plain[:2] + segments + plain[2:]
     for option, (_, payload) in payloads.items():
-        result = lukisan.optimize_jpeg(source, **{option: False}, **options)
+        kwargs: dict[str, Any] = {**options, option: False}
+        result = lukisan.optimize_jpeg(source, **kwargs)
         assert payload not in result
         assert (extended[1] in result) == (option != "keep_xmp")
         for other, (_, kept) in payloads.items():
