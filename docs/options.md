@@ -336,7 +336,7 @@ the output colour space to RGB at distance 0.01 or lower.
 | `cicp_transfer_function` | int | from ICC | CICP transfer code |
 | `dpi` | (int, int) | none | both values > 0 |
 | `density_unit` | str | none | `aspect`, `inch`, `cm` |
-| `jfif` | bool | `True` | write the JFIF APP0 marker (cjpegli defaults to off) |
+| `jfif` | bool | `True` | write the JFIF APP0 marker (cjpegli defaults to off); never written for RGB output, which decoders would read as YCbCr, so `dpi` has no effect there |
 | `app_markers` | bytes | none | raw APPn segments; suppresses JFIF and Adobe markers |
 
 `app_markers` must contain complete segments: `FF Ex ` + 2-byte length + payload,

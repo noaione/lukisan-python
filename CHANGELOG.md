@@ -13,6 +13,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `ImageInfo`) and `crates/lukisan-python` (a thin PyO3 wrapper). The Python package name,
   wheel distribution name, and `import lukisan` API are unchanged.
 
+### Fixed
+
+- **RGB JPEGs have the right colours:** `encode_jpeg` with `rgb=True`, or with `yuv=False` at quality
+  100, no longer writes the JFIF marker, which made decoders read the RGB samples as YCbCr. `jfif=True`
+  is ignored for RGB output.
+
 ### Build
 
 - **JXL**: Bump `jixel` to 0.5.17

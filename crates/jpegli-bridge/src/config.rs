@@ -282,7 +282,8 @@ pub struct JpegConfig {
     /// JFIF density unit: 0 = aspect ratio, 1 = dots per inch, 2 = dots per
     /// cm. None leaves the library default.
     pub density_unit: Option<u8>,
-    /// Write the JFIF APP0 marker. None leaves the library default.
+    /// Write the JFIF APP0 marker. None leaves the library default. RGB output
+    /// never gets one: decoders would read it as YCbCr.
     pub jfif: Option<bool>,
     /// Restart interval in MCUs (0 = none).
     pub restart_interval: u16,

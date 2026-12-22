@@ -62,6 +62,10 @@ def test_psnr_target() -> None:
     assert psnr(pixels, _decode(data)) > 32.0
 
 
-def test_rgb_colour_space() -> None:
-    data = lukisan.encode_jpeg(smooth_rgb_image(16, 16), 16, 16, quality=90, rgb=True)
-    assert Image.open(io.BytesIO(data)).size == (16, 16)
+@pytest.mark.parametrize("options", [{"quality": 90, "rgb": True}, {"quality": 100, "yuv": False}])
+@pytest.mark.parametrize("jfif", [None, True, False])
+def test_rgb_colour_space(options: dict[str, object], jfif: bool | None) -> None:
+    pixels = smooth_rgb_image(16, 16)
+    data = lukisan.encode_jpeg(pixels, 16, 16, jfif=jfif, **options)
+    # A JFIF marker would make decoders read the RGB samples as YCbCr.
+    assert psnr(pixels, _decode(data)) > 30.0

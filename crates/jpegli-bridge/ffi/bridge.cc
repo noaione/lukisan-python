@@ -592,6 +592,11 @@ void apply_marker_params(j_compress_ptr cinfo, const lukisan_jpeg_config *config
         {
             cinfo->write_JFIF_header = config->write_jfif ? TRUE : FALSE;
         }
+        if (cinfo->jpeg_color_space == JCS_RGB)
+        {
+            /* Decoders take any three-component JFIF file for YCbCr. */
+            cinfo->write_JFIF_header = FALSE;
+        }
         /* Same rule as jpegli: CMYK, YCCK and RGB need the APP14 marker. */
         cinfo->write_Adobe_marker =
             (cinfo->jpeg_color_space == JCS_CMYK || cinfo->jpeg_color_space == JCS_YCCK ||
