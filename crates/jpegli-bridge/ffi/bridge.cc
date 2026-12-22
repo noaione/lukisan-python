@@ -986,6 +986,16 @@ bool decode_coefficients(const unsigned char *jpeg_data, unsigned long jpeg_size
         state->active = false;
         return false;
     }
+    /* When the data runs out jpegli reads a fake EOI from a buffer of its own and
+     * only warns, so the missing coefficients would silently become zeros. */
+    const jpeg_source_mgr *src = state->dinfo.src;
+    const auto next = reinterpret_cast<uintptr_t>(src->next_input_byte);
+    const auto begin = reinterpret_cast<uintptr_t>(jpeg_data);
+    if (src->bytes_in_buffer == 0 && (next < begin || next > begin + jpeg_size))
+    {
+        fail(err_result, LUKISAN_ERR_BAD_INPUT, "JPEG data is truncated");
+        return false;
+    }
     *out_coeffs = coeffs;
     return true;
 }

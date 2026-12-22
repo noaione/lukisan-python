@@ -21,6 +21,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **JPEG scan search under resource limits:** `progressive_search` and `optimize_jpeg` no longer abort the
   process when a thread cannot be started or memory runs out. Trials without a thread run on the calling
   one, with the same output, and running out of memory raises `JpegliError`.
+- **`optimize_jpeg` rejects truncated files:** a JPEG that ends before its EOI marker raises `JpegliError`
+  instead of coming back as an intact-looking file with the missing part blanked out.
 
 ### Build
 

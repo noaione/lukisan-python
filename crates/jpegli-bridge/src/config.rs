@@ -901,7 +901,7 @@ impl OptimizeConfig {
 ///
 /// Returns [`JpegError::InvalidInput`] for data that is not a JPEG, and
 /// [`JpegError::Jpegli`] when jpegli cannot read the file (arithmetic-coded,
-/// 12-bit or CMYK JPEGs).
+/// 12-bit or CMYK JPEGs) or when it ends before its EOI marker.
 pub fn optimize_jpeg(data: &[u8], config: &OptimizeConfig) -> Result<Vec<u8>, JpegError> {
     let scans: Vec<ffi::Scan> = config
         .scans

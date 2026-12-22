@@ -97,6 +97,8 @@ Notes:
 - Grayscale and YCbCr files are supported; RGB requires `convert_rgb=True`.
   CMYK/YCCK, 12-bit and
   arithmetic-coded (SOF9/SOF10) files raise `JpegliError`.
+- Truncated files, which end before their EOI marker, raise `JpegliError`: the
+  rewrite would look intact and hide the missing data.
 - Markers are preserved exactly; the JFIF and Adobe markers are not
   duplicated. RGB conversion replaces JFIF and removes the RGB Adobe marker
   so the result signals YCbCr correctly.

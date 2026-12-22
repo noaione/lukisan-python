@@ -131,6 +131,18 @@ def test_jpeg_rejects_invalid_data() -> None:
         lukisan.optimize_jpeg(b"not a jpeg")
 
 
+@pytest.mark.parametrize("progressive", [False, True])
+def test_jpeg_rejects_truncated_data(progressive: bool) -> None:
+    source = jpeg_bytes(Image.frombytes("RGB", (64, 48), smooth_rgb_image(64, 48)), progressive=progressive)
+    last_scan = source.rindex(b"\xff\xda")
+    # Inside a scan, without the EOI marker, and (progressive) between two scans.
+    for cut in (last_scan + 20, len(source) - 2, last_scan):
+        with pytest.raises(lukisan.JpegliError):
+            lukisan.optimize_jpeg(source[:cut])
+    assert lukisan.optimize_jpeg(source)
+    assert lukisan.optimize_jpeg(source + b"trailing data")
+
+
 def test_jpeg_rejects_arithmetic() -> None:
     source = lukisan.encode_jhm17(rgb_image(16, 16), 16, 16, arithmetic_coding=True)
     with pytest.raises(lukisan.JpegliError):
