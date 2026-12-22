@@ -283,6 +283,10 @@ fn compile_bridge(
     if is_clang_cl {
         build.define("_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH", None);
     }
+    if target.contains("windows-msvc") {
+        // Off by default there, and bridge.cc catches std::bad_alloc.
+        build.flag("/EHsc");
+    }
 
     if target_arch == "x86_64" && has_feature("avx2") {
         if target.contains("windows-msvc") && !is_clang_cl {

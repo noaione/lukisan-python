@@ -18,6 +18,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **RGB JPEGs have the right colours:** `encode_jpeg` with `rgb=True`, or with `yuv=False` at quality
   100, no longer writes the JFIF marker, which made decoders read the RGB samples as YCbCr. `jfif=True`
   is ignored for RGB output.
+- **JPEG scan search under resource limits:** `progressive_search` and `optimize_jpeg` no longer abort the
+  process when a thread cannot be started or memory runs out. Trials without a thread run on the calling
+  one, with the same output, and running out of memory raises `JpegliError`.
 
 ### Build
 

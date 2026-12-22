@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -74,6 +75,35 @@ void fail(lukisan_jpeg_result *result, int code, const char *message)
     result->error_code = code;
     strcopy(result->error_message, message);
 }
+
+/* Runs `step` and turns a C++ exception (std::bad_alloc) into an error: one that
+ * reached the caller or a thread's top would abort the process. jpegli reports
+ * its own large allocations through error_exit instead. */
+template <typename Step> bool guarded(lukisan_jpeg_result *err_result, Step &&step)
+{
+    try
+    {
+        return step();
+    }
+    catch (...)
+    {
+        fail(err_result, LUKISAN_ERR_BAD_INPUT, "Out of memory");
+        return false;
+    }
+}
+
+/* Frees a compressor and its output buffer on every way out, exceptions included.
+ * Clear `*buffer` to keep the output. Declare it before setjmp. */
+struct CompressGuard {
+    jpeg_compress_struct *cinfo;
+    unsigned char *volatile *buffer;
+
+    ~CompressGuard()
+    {
+        jpegli_destroy_compress(cinfo);
+        std::free(*buffer);
+    }
+};
 
 uint32_t load_be32(const unsigned char *p)
 {
@@ -1008,7 +1038,7 @@ void restore_coeffs(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
  * Repacks natural-order DCT coefficients with a candidate progressive script.
  * When `backup` is non-null, allocates thread-local virtual block arrays on
  * `dstinfo` instead of mutating `coef_arrays` so multiple trials can run in
- * parallel. Holds only plain structs so setjmp/longjmp never skips destructors.
+ * parallel. Constructs nothing after setjmp, so longjmp never skips destructors.
  */
 bool repack_coefficients(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
                          const lukisan_jpeg_config *config, int smoothing_factor,
@@ -1026,6 +1056,7 @@ bool repack_coefficients(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
     LukisanErrorManager jerr;
     std::memset(&dstinfo, 0, sizeof(dstinfo));
     std::memset(&jerr, 0, sizeof(jerr));
+    const CompressGuard guard{&dstinfo, &trial_buf};
 
     dstinfo.err = jpegli_std_error(&jerr.pub);
     jerr.pub.error_exit = lukisan_error_exit;
@@ -1034,11 +1065,6 @@ bool repack_coefficients(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
     {
         fail(err_result, jerr.pub.msg_code,
              jerr.last_error_msg[0] != '\0' ? jerr.last_error_msg : "jpegli scan repack failed");
-        jpegli_destroy_compress(&dstinfo);
-        if (trial_buf != nullptr)
-        {
-            std::free(trial_buf);
-        }
         return false;
     }
 
@@ -1089,7 +1115,6 @@ bool repack_coefficients(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
         const int ncomps = dstinfo.num_components;
         if (ncomps < 1 || ncomps > 4 || backup->planes.size() != static_cast<size_t>(ncomps))
         {
-            jpegli_destroy_compress(&dstinfo);
             fail(err_result, LUKISAN_ERR_BAD_INPUT, "Invalid component count for coeff backup");
             return false;
         }
@@ -1126,11 +1151,6 @@ bool repack_coefficients(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
     }
     else if (!write_extra_markers(&dstinfo, config))
     {
-        jpegli_destroy_compress(&dstinfo);
-        if (trial_buf != nullptr)
-        {
-            std::free(trial_buf);
-        }
         fail(err_result, LUKISAN_ERR_BAD_INPUT, "Invalid APP marker segments");
         return false;
     }
@@ -1138,6 +1158,7 @@ bool repack_coefficients(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
     jpegli_destroy_compress(&dstinfo);
 
     *out_buf = const_cast<unsigned char *>(trial_buf);
+    trial_buf = nullptr;
     *out_size = trial_size;
     return true;
 }
@@ -1195,6 +1216,20 @@ bool run_mozjpeg_search(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
         return false;
     };
 
+    /* Runs one trial; without `isolated` it reuses dinfo's virtual arrays. */
+    auto run_trial = [&](TrialResult &t, const CoeffBackup *isolated) {
+        t.ok = guarded(&t.err, [&] {
+            jpeg_scan_info scans[LUKISAN_JPEG_MAX_SCANS];
+            const int num_scans = build_mozjpeg_script(ncomps, t.key, scans);
+            if (isolated == nullptr)
+            {
+                restore_coeffs(dinfo, coef_arrays, backup);
+            }
+            return repack_coefficients(dinfo, coef_arrays, config, smoothing_factor, markers, scans,
+                                       num_scans, &t.buf, &t.size, &t.err, isolated, grayscale);
+        });
+    };
+
     /* Evaluates a batch of independent SearchKeys in parallel (slot 0 reuses
      * dinfo's virtual arrays on the calling thread; worker threads build
      * isolated arrays from `backup`). */
@@ -1225,13 +1260,7 @@ bool run_mozjpeg_search(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
         {
             for (const size_t idx : todo)
             {
-                TrialResult &t = (*out)[idx];
-                jpeg_scan_info scans[LUKISAN_JPEG_MAX_SCANS];
-                const int num_scans = build_mozjpeg_script(ncomps, t.key, scans);
-                restore_coeffs(dinfo, coef_arrays, backup);
-                t.ok = repack_coefficients(dinfo, coef_arrays, config, smoothing_factor, markers,
-                                           scans, num_scans, &t.buf, &t.size, &t.err, nullptr,
-                                           grayscale);
+                run_trial((*out)[idx], nullptr);
             }
             return;
         }
@@ -1243,25 +1272,18 @@ bool run_mozjpeg_search(j_decompress_ptr dinfo, jvirt_barray_ptr *coef_arrays,
             workers.reserve(chunk_end - chunk_start - 1);
             for (size_t pos = chunk_start + 1; pos < chunk_end; ++pos)
             {
-                const size_t target_idx = todo[pos];
-                workers.emplace_back([&, target_idx]() {
-                    TrialResult &t = (*out)[target_idx];
-                    jpeg_scan_info scans[LUKISAN_JPEG_MAX_SCANS];
-                    const int num_scans = build_mozjpeg_script(ncomps, t.key, scans);
-                    t.ok = repack_coefficients(dinfo, nullptr, config, smoothing_factor, markers,
-                                               scans, num_scans, &t.buf, &t.size, &t.err, &backup,
-                                               grayscale);
-                });
+                TrialResult &t = (*out)[todo[pos]];
+                try
+                {
+                    workers.emplace_back([&run_trial, &backup, &t] { run_trial(t, &backup); });
+                }
+                catch (...)
+                {
+                    /* No thread to be had, for example under a container's pid limit. */
+                    run_trial(t, &backup);
+                }
             }
-            {
-                TrialResult &t0 = (*out)[todo[chunk_start]];
-                jpeg_scan_info scans[LUKISAN_JPEG_MAX_SCANS];
-                const int num_scans = build_mozjpeg_script(ncomps, t0.key, scans);
-                restore_coeffs(dinfo, coef_arrays, backup);
-                t0.ok = repack_coefficients(dinfo, coef_arrays, config, smoothing_factor, markers,
-                                            scans, num_scans, &t0.buf, &t0.size, &t0.err, nullptr,
-                                            grayscale);
-            }
+            run_trial((*out)[todo[chunk_start]], nullptr);
             for (std::thread &worker : workers)
             {
                 worker.join();
@@ -1556,13 +1578,27 @@ struct RgbConversion {
     bool dst_active;
 };
 
+struct FreeRgbConversion {
+    void operator()(RgbConversion *state) const
+    {
+        if (state->dst_active)
+            jpegli_destroy_compress(&state->dst);
+        if (state->src_active)
+            jpegli_destroy_decompress(&state->src);
+        std::free(state->row);
+        std::free(state->output);
+        std::free(state);
+    }
+};
+
 /* Re-encoding is only used when explicitly requested for an RGB JPEG. */
 lukisan_jpeg_result convert_rgb_jpeg(const unsigned char *data, size_t size,
                                      j_decompress_ptr original,
                                      const lukisan_optimize_config *options)
 {
     lukisan_jpeg_result result = {};
-    auto *state = static_cast<RgbConversion *>(std::calloc(1, sizeof(RgbConversion)));
+    const std::unique_ptr<RgbConversion, FreeRgbConversion> state(
+        static_cast<RgbConversion *>(std::calloc(1, sizeof(RgbConversion))));
     if (state == nullptr)
     {
         fail(&result, LUKISAN_ERR_BAD_INPUT, "Out of memory converting RGB JPEG");
@@ -1645,20 +1681,10 @@ lukisan_jpeg_result convert_rgb_jpeg(const unsigned char *data, size_t size,
             }
         }
     }
-    if (state->dst_active)
-        jpegli_destroy_compress(&state->dst);
-    if (state->src_active)
-        jpegli_destroy_decompress(&state->src);
-    std::free(state->row);
-    std::free(state->output);
-    std::free(state);
     return result;
 }
 
-} // namespace
-
-extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
-                                                   const lukisan_jpeg_config *config)
+lukisan_jpeg_result encode_image(const void *pixels, const lukisan_jpeg_config *config)
 {
     lukisan_jpeg_result result;
     result.data = nullptr;
@@ -1860,6 +1886,7 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
     LukisanErrorManager jerr;
     std::memset(&cinfo, 0, sizeof(cinfo));
     std::memset(&jerr, 0, sizeof(jerr));
+    const CompressGuard guard{&cinfo, &outbuffer};
 
     cinfo.err = jpegli_std_error(&jerr.pub);
     jerr.pub.error_exit = lukisan_error_exit;
@@ -1870,11 +1897,6 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
         result.error_code = jerr.pub.msg_code;
         strcopy(result.error_message,
                 jerr.last_error_msg[0] != '\0' ? jerr.last_error_msg : "jpegli encoding failed");
-        jpegli_destroy_compress(&cinfo);
-        if (outbuffer != nullptr)
-        {
-            std::free(outbuffer);
-        }
         return result;
     }
 
@@ -2052,11 +2074,6 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
 
     if (!write_extra_markers(&cinfo, config))
     {
-        jpegli_destroy_compress(&cinfo);
-        if (outbuffer != nullptr)
-        {
-            std::free(outbuffer);
-        }
         fail(&result, LUKISAN_ERR_BAD_INPUT, "Invalid APP marker segments");
         return result;
     }
@@ -2092,11 +2109,6 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
             JSAMPROW row[] = {reinterpret_cast<JSAMPROW>(interleaved)};
             if (jpegli_write_scanlines(&cinfo, row, 1) == 0)
             {
-                jpegli_destroy_compress(&cinfo);
-                if (outbuffer != nullptr)
-                {
-                    std::free(outbuffer);
-                }
                 fail(&result, LUKISAN_ERR_BAD_INPUT, "jpegli_write_scanlines made no progress");
                 return result;
             }
@@ -2115,11 +2127,6 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
             jpegli_write_scanlines(&cinfo, row_ptrs, static_cast<JDIMENSION>(n));
         if (written == 0)
         {
-            jpegli_destroy_compress(&cinfo);
-            if (outbuffer != nullptr)
-            {
-                std::free(outbuffer);
-            }
             fail(&result, LUKISAN_ERR_BAD_INPUT, "jpegli_write_scanlines made no progress");
             return result;
         }
@@ -2132,13 +2139,17 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
     jpegli_destroy_compress(&cinfo);
 
     unsigned char *best_buf = const_cast<unsigned char *>(outbuffer);
+    outbuffer = nullptr;
     unsigned long best_size = outsize;
     DecompressState search_state;
     jvirt_barray_ptr *search_coeffs = nullptr;
     if (config->progressive_search &&
         (encoded_components == 1 || (encoded_components == 3 && encoded_colorspace == JCS_YCbCr)))
     {
-        if (!decode_coefficients(best_buf, best_size, &search_state, &search_coeffs, 0, &result))
+        if (!guarded(&result, [&] {
+                return decode_coefficients(best_buf, best_size, &search_state, &search_coeffs, 0,
+                                           &result);
+            }))
         {
             if (best_buf != nullptr)
             {
@@ -2147,8 +2158,11 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
             return result;
         }
         search_state.dinfo.jpeg_color_space = encoded_colorspace;
-        if (!run_mozjpeg_search(&search_state.dinfo, search_coeffs, config, smoothing_factor,
-                                nullptr, &best_buf, &best_size, &result))
+        if (!guarded(&result, [&] {
+                return run_mozjpeg_search(&search_state.dinfo, search_coeffs, config,
+                                          smoothing_factor, nullptr, &best_buf, &best_size,
+                                          &result);
+            }))
         {
             if (best_buf != nullptr)
             {
@@ -2172,8 +2186,8 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
  * pixels are unchanged, and markers (ICC, Exif, XMP, comments) are copied
  * verbatim.
  */
-extern "C" lukisan_jpeg_result lukisan_jpeg_optimize(const unsigned char *data, size_t size,
-                                                     const lukisan_optimize_config *options)
+lukisan_jpeg_result optimize_image(const unsigned char *data, size_t size,
+                                   const lukisan_optimize_config *options)
 {
     const lukisan_optimize_config defaults = {1, 2, nullptr, 0, 1, 0, 1, 1, 1, 1, 0, 0, 0};
     if (options == nullptr)
@@ -2283,8 +2297,10 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_optimize(const unsigned char *data, 
     bool ok = false;
     if (options->progressive_search != 0)
     {
-        ok = run_mozjpeg_search(&state.dinfo, coef_arrays, &config, 0, markers, &best_buf,
-                                &best_size, &result, grayscale);
+        ok = guarded(&result, [&] {
+            return run_mozjpeg_search(&state.dinfo, coef_arrays, &config, 0, markers, &best_buf,
+                                      &best_size, &result, grayscale);
+        });
     }
     else
     {
@@ -2319,9 +2335,11 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_optimize(const unsigned char *data, 
             fail(&result, LUKISAN_ERR_BAD_INPUT, "Invalid scan script");
             return result;
         }
-        ok = repack_coefficients(&state.dinfo, coef_arrays, &config, 0, markers,
-                                 num_scans > 0 ? scan_infos : nullptr, num_scans, &best_buf,
-                                 &best_size, &result, nullptr, grayscale);
+        ok = guarded(&result, [&] {
+            return repack_coefficients(&state.dinfo, coef_arrays, &config, 0, markers,
+                                       num_scans > 0 ? scan_infos : nullptr, num_scans, &best_buf,
+                                       &best_size, &result, nullptr, grayscale);
+        });
     }
     free_markers(markers);
     if (!ok)
@@ -2350,6 +2368,30 @@ extern "C" lukisan_jpeg_result lukisan_jpeg_optimize(const unsigned char *data, 
     result.data = best_buf;
     result.size = static_cast<size_t>(best_size);
     result.error_code = 0;
+    return result;
+}
+
+} // namespace
+
+extern "C" lukisan_jpeg_result lukisan_jpeg_encode(const void *pixels,
+                                                   const lukisan_jpeg_config *config)
+{
+    lukisan_jpeg_result result = {};
+    guarded(&result, [&] {
+        result = encode_image(pixels, config);
+        return true;
+    });
+    return result;
+}
+
+extern "C" lukisan_jpeg_result lukisan_jpeg_optimize(const unsigned char *data, size_t size,
+                                                     const lukisan_optimize_config *options)
+{
+    lukisan_jpeg_result result = {};
+    guarded(&result, [&] {
+        result = optimize_image(data, size, options);
+        return true;
+    });
     return result;
 }
 
