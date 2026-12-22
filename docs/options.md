@@ -444,7 +444,7 @@ lukisan.encode_libaom(pixels, width, height, lukisan.LibaomOptions(quality=60, s
 | `alpha_quality` | int | follows `quality` | 1..=100; alpha is always tuned for psnr and uses the linear map, as in libavif |
 | `chroma` | str | `"420"` | `420`, `422`, `444`; ignored for gray |
 | `speed` | int | `6` | libaom cpu-used, 0 (slowest) to 9 |
-| `threads` | int | all cores | libaom worker threads; the colour conversion is single-threaded |
+| `threads` | int | all cores | libaom worker threads, capped at 64; the colour conversion is single-threaded |
 | `tune` | str | `"iq"` | `psnr`, `ssim`, `butteraugli`, `iq`, `ssimulacra2`; `iq` matches libavif and `ssimulacra2` optimizes the metric itself |
 | `row_mt` | bool | libaom default | row based multithreading |
 | `tiling` | str | `"none"` | `none` (one tile), `libavif` (the layout avifenc picks by default) or `libaom` (libaom's own auto tiles, which follow `threads`); not combined with the two options below |

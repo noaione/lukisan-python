@@ -17,6 +17,9 @@ pub use estimate::{AvifEstimate, estimate_avif, estimate_avif_file};
 use csc::Layout;
 use isobmff::{CodedImage, Colour, Container};
 
+/// libaom's `MAX_NUM_THREADS`; it rejects a configuration that asks for more.
+const MAX_THREADS: usize = 64;
+
 /// Chroma sampling of the coded image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Subsampling {
@@ -131,7 +134,7 @@ pub struct AvifParams {
     pub alpha_quantizer: u8,
     /// libaom cpu-used, 0 (slowest) to 9.
     pub speed: u8,
-    /// 0 uses every core.
+    /// 0 uses every core. libaom takes at most 64, so more are capped.
     pub threads: usize,
     pub tuning: Tuning,
     pub icc_profile: Option<Vec<u8>>,
@@ -394,7 +397,8 @@ fn encode_planes<T: Sample>(
         std::thread::available_parallelism().map_or(1, usize::from)
     } else {
         params.threads
-    };
+    }
+    .min(MAX_THREADS);
     let mono = params.format.is_gray();
     let color = encode_plane_set(
         params,
@@ -512,6 +516,18 @@ mod tests {
             let file = encode_avif(&source, &params(format)).expect("encode");
             assert_eq!(&file[4..12], b"ftypavif", "{format:?}");
         }
+    }
+
+    #[test]
+    fn caps_threads_at_what_libaom_accepts() {
+        let source = vec![90u8; 17 * 9 * 3];
+        let encode = |threads| {
+            let mut params = params(SourceFormat::Rgb);
+            params.threads = threads;
+            encode_avif(&source, &params).expect("encode")
+        };
+        assert_eq!(encode(65), encode(64));
+        assert_eq!(encode(usize::MAX), encode(64));
     }
 
     #[test]

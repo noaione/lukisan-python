@@ -23,6 +23,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
   one, with the same output, and running out of memory raises `JpegliError`.
 - **`optimize_jpeg` rejects truncated files:** a JPEG that ends before its EOI marker raises `JpegliError`
   instead of coming back as an intact-looking file with the missing part blanked out.
+- **libaom on more than 64 cores:** `threads` is capped at libaom's limit of 64, so the default no longer
+  fails with "encoder initialisation failed" on such machines.
 
 ### Build
 
