@@ -1,4 +1,4 @@
-//! TIFF (image-tiff) encoder Python bindings.
+//! TIFF encoder Python bindings.
 
 mod config;
 mod encode;

@@ -8,6 +8,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **TIFF writer:** TIFF encoding is now written in-tree instead of through `image-tiff`,
+  keeping LZW on `weezl` 0.2 so it matches gambaran. Options and decoded pixels are
+  unchanged.
 - **Crate split:** split into `crates/lukisan` (a pure-Rust library crate with no PyO3
   dependency and an optional `gambaran` feature supporting `Raster`, `Picture`, and
   `ImageInfo`) and `crates/lukisan-python` (a thin PyO3 wrapper). The Python package name,

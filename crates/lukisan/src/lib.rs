@@ -1,6 +1,6 @@
 //! Unified pure-Rust image encoding library covering JPEG XL (`jixel`),
 //! JPEG (`jpegli`, `jhm17`), AVIF (`maroontree`, `libaom`), PNG (`image-png`),
-//! TIFF (`image-tiff`), and WebP (`libwebp`), plus lossless optimizers and
+//! TIFF (in-tree), and WebP (`libwebp`), plus lossless optimizers and
 //! perceptual quality metrics.
 //!
 //! # Example

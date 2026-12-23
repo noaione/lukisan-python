@@ -20,10 +20,13 @@ jixel.workspace = true
 jhm17.workspace = true
 maroontree.workspace = true
 png.workspace = true
-tiff.workspace = true
 jpegli-bridge = { path = "../jpegli-bridge" }
 libaom-bridge = { path = "../libaom-bridge" }
 libwebp-bridge = { path = "../libwebp-bridge" }
+
+# TIFF compression
+flate2.workspace = true
+weezl.workspace = true
 
 # Optimization & metrics
 brotli.workspace = true

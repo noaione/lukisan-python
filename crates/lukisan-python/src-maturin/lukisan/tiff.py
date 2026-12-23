@@ -1,4 +1,4 @@
-"""TIFF encoding through the image-tiff crate.
+"""TIFF encoding.
 
 8-bit input is a buffer of 8-bit samples, 16-bit input is 16-bit samples and
 32-bit input is float, unsigned integer or signed integer samples; the buffer's

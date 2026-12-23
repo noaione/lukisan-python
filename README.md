@@ -20,7 +20,7 @@ SSIMULACRA2 scoring in a single typed Python package:
 | AVIF (`.avif`) | [maroontree](https://github.com/awxkee/maroontree) | Pure-Rust AV1 (and experimental AV2) still-image encoder |
 | AVIF (`.avif`) | [libaom](https://aomedia.googlesource.com/aom) | Reference AV1 encoder, with Rust colour conversion and AVIF container |
 | PNG (`.png`) | [image-png](https://github.com/image-rs/image-png) | Pure-Rust PNG writer on `zlib-rs` |
-| TIFF (`.tif`) | [image-tiff](https://github.com/image-rs/image-tiff) | Pure-Rust TIFF writer |
+| TIFF (`.tif`) | in-tree | Pure-Rust TIFF writer on `weezl` and `zlib-rs` |
 | WebP (`.webp`) | [libwebp](https://chromium.googlesource.com/webm/libwebp) | Google's reference WebP encoder |
 
 Everything is **encoding only**: you pass an interleaved pixel buffer, a
@@ -227,7 +227,7 @@ transcoded = lukisan.transcode_jpeg_lossless(jpeg_bytes, jpeg_reconstruction=Tru
   gamma (`gAMA`), chromaticities (`cHRM`), `sRGB` intent, `cICP`, ICC, EXIF,
   and uncompressed or compressed text chunks.
 
-### TIFF (`image-tiff`)
+### TIFF
 
 - **Sample depths:** unsigned and signed 8/16-bit and 32-bit `uint32`,
   `int32` or `float32` across `gray`, `graya`, `rgb`, `rgba`, and `cmyk`;
@@ -427,7 +427,6 @@ wheel's `.dist-info/licenses/` directory):
 - `libjpeg-turbo`: **IJG / Modified BSD-3-Clause** (this software is based in part on the work of the Independent JPEG Group)
 - `brotli`: **BSD-3-Clause OR MIT** (see `licenses/brotli.txt`)
 - `png` (`image-png`): **MIT OR Apache-2.0** (see `licenses/image-png.txt`)
-- `tiff` (`image-tiff`): **MIT** (see `licenses/image-tiff.txt`)
 - `libwebp`: **BSD-3-Clause** with a patent grant (see `licenses/libwebp.txt`), built through `libwebp-sys` (**MIT**)
 - `oxipng`: **MIT**
 - `gambaran-dasar`: **MPL-2.0**

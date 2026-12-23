@@ -48,11 +48,9 @@ png = { git = "https://github.com/image-rs/image-png.git", rev = "6f79aaacd121e6
 # reading `gambaran.Image` objects
 gambaran-dasar = { git = "https://github.com/noaione/gambaran-python.git" }
 
-# TIFF; only the compressors the encoder can write
-tiff = { version = "0.11.3", default-features = false, features = [
-    "deflate",
-    "lzw",
-] }
+# TIFF compression; weezl 0.2 matches gambaran-python
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+weezl = { version = "0.2.1", default-features = false, features = ["std"] }
 
 # WebP; builds the libwebp sources the crate ships
 libwebp-sys = { version = "0.14.5", features = ["avx2", "neon", "sse41"] }
