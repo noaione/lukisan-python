@@ -46,7 +46,7 @@ png = { git = "https://github.com/image-rs/image-png.git", rev = "6f79aaacd121e6
 ] }
 
 # reading `gambaran.Image` objects
-gambaran-dasar = { git = "https://github.com/noaione/gambaran-python.git", rev = "17aa4ab7d4e586be6aea9f16e0d86223be636706" }
+gambaran-dasar = { git = "https://github.com/noaione/gambaran-python.git" }
 
 # TIFF; only the compressors the encoder can write
 tiff = { version = "0.11.3", default-features = false, features = [
