@@ -213,15 +213,15 @@ fn scale_loss(
     let pixels = (width * height) as f64;
     (0..3)
         .map(|map| {
-            let [first, fourth] = [&sums.first, &sums.fourth].map(|s| s[map].iter().sum::<f64>());
-            weights[map] * first / pixels + weights[3 + map] * (fourth / pixels).sqrt().sqrt()
+            weights[map] * sums.first[map] / pixels
+                + weights[3 + map] * (sums.fourth[map] / pixels).sqrt().sqrt()
         })
         .sum()
 }
 
 fn products([a, b, squares, differences]: &mut [Vec<f32>; 4]) {
     for (((&a, &b), square), difference) in a.iter().zip(&*b).zip(squares).zip(differences) {
-        *square = a * a + b * b;
+        *square = mul_add(a, a, b * b);
         *difference = (a - b) * (a - b);
     }
 }
@@ -236,7 +236,7 @@ fn filter_row(padded: &[Vec<f32>; 4], out: &mut [Block]) {
             block[plane] = from_fn(|i| {
                 let mut sum = src[i + RADIUS] * KERNEL[0];
                 for k in 1..=RADIUS {
-                    sum += (src[i + RADIUS - k] + src[i + RADIUS + k]) * KERNEL[k];
+                    sum = mul_add(src[i + RADIUS - k] + src[i + RADIUS + k], KERNEL[k], sum);
                 }
                 sum
             });
@@ -249,27 +249,29 @@ fn filter_row(padded: &[Vec<f32>; 4], out: &mut [Block]) {
 
 #[derive(Default)]
 struct Sums {
-    first: [[f64; LANES]; 3],
-    fourth: [[f64; LANES]; 3],
+    first: [f64; 3],
+    fourth: [f64; 3],
 }
 
 /// Vertical pass, error maps and pooling of one output row.
 fn pool_row(rows: &[&[Block]; WINDOW], tail: usize, sums: &mut Sums) {
     let blocks = rows[0].len();
-    let rows = rows.map(|row| &row[..blocks]);
-    for x in 0..blocks {
+    // f32 within a row for full-width vectors, f64 across rows for precision.
+    let mut first = [[0.0f32; LANES]; 3];
+    let mut fourth = [[0.0f32; LANES]; 3];
+    for (x, center) in rows[RADIUS].iter().enumerate() {
+        let column: [&Block; WINDOW] = from_fn(|row| &rows[row][x]);
         let [mean_a, mean_b, squares, differences]: [Lane; 4] = from_fn(|plane| {
-            let center = &rows[RADIUS][x][plane];
-            let mut sum: Lane = from_fn(|i| center[i] * KERNEL[0]);
-            for k in 1..=RADIUS {
-                let (above, below) = (&rows[RADIUS - k][x][plane], &rows[RADIUS + k][x][plane]);
-                for i in 0..LANES {
-                    sum[i] += (above[i] + below[i]) * KERNEL[k];
+            let taps: [&Lane; WINDOW] = from_fn(|row| &column[row][plane]);
+            from_fn(|i| {
+                let mut sum = taps[RADIUS][i] * KERNEL[0];
+                for k in 1..=RADIUS {
+                    sum = mul_add(taps[RADIUS - k][i] + taps[RADIUS + k][i], KERNEL[k], sum);
                 }
-            }
-            sum
+                sum
+            })
         });
-        let [.., a, b] = &rows[RADIUS][x];
+        let [.., a, b] = center;
         let mut maps = [[0.0; LANES]; 3];
         for i in 0..LANES {
             // The reference's 1 - (1 - d²)(2·cov + C2) / (var_a + var_b + C2), with
@@ -277,9 +279,13 @@ fn pool_row(rows: &[&[Block]; WINDOW], tail: usize, sums: &mut Sums) {
             // against 1, and exactly 0 for identical images.
             let mean_delta = mean_a[i] - mean_b[i];
             let mean_error = mean_delta * mean_delta;
-            let variances = squares[i] - mean_a[i] * mean_a[i] - mean_b[i] * mean_b[i] + C2;
+            let variances = mul_add(
+                -mean_b[i],
+                mean_b[i],
+                mul_add(-mean_a[i], mean_a[i], squares[i]),
+            ) + C2;
             let structure = (differences[i] - mean_error) / variances;
-            maps[0][i] = (mean_error + (1.0 - mean_error) * structure).max(0.0);
+            maps[0][i] = mul_add(1.0 - mean_error, structure, mean_error).max(0.0);
             // (1 + edge_b) / (1 + edge_a) - 1: positive is an artifact, negative lost detail.
             let edge_a = (a[i] - mean_a[i]).abs();
             let edge_b = (b[i] - mean_b[i]).abs();
@@ -292,14 +298,17 @@ fn pool_row(rows: &[&[Block]; WINDOW], tail: usize, sums: &mut Sums) {
                 map[tail..].fill(0.0);
             }
         }
-        for (m, map) in maps.iter().enumerate() {
+        for ((map, first), fourth) in maps.iter().zip(&mut first).zip(&mut fourth) {
             for i in 0..LANES {
-                // f64, because fourth powers of HDR float input overflow f32.
-                let v = f64::from(map[i]);
-                sums.first[m][i] += v;
-                sums.fourth[m][i] += (v * v) * (v * v);
+                let square = map[i] * map[i];
+                first[i] += map[i];
+                fourth[i] = mul_add(square, square, fourth[i]);
             }
         }
+    }
+    for m in 0..3 {
+        sums.first[m] += first[m].iter().copied().map(f64::from).sum::<f64>();
+        sums.fourth[m] += fourth[m].iter().copied().map(f64::from).sum::<f64>();
     }
 }
 
@@ -307,10 +316,11 @@ fn score_from_loss(loss: f64) -> f64 {
     let s = loss * 0.9562382616834844;
     let s =
         2.326765642916932 * s - 0.020884521182843837 * s * s + 6.248496625763138e-05 * s * s * s;
-    if s > 0.0 {
-        100.0 - 10.0 * s.powf(0.6276336467831387)
-    } else {
+    // NaN, from float input large enough to overflow, must not read as identical.
+    if s <= 0.0 {
         100.0
+    } else {
+        100.0 - 10.0 * s.powf(0.6276336467831387)
     }
 }
 
@@ -336,4 +346,14 @@ fn luma(linear: f32) -> f32 {
     };
     let seed = f32::from_bits(v.to_bits() / 3 + 709_958_130);
     halley(halley(seed)) + LUMA_OFFSET
+}
+
+/// Fused only where the target has it; elsewhere `f32::mul_add` is a libm call.
+#[inline(always)]
+fn mul_add(a: f32, b: f32, c: f32) -> f32 {
+    if cfg!(any(target_arch = "aarch64", target_feature = "fma")) {
+        a.mul_add(b, c)
+    } else {
+        a * b + c
+    }
 }
