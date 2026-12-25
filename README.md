@@ -285,7 +285,7 @@ See [docs/optimize.md](https://github.com/noaione/lukisan-python/blob/master/doc
 
 ## Metrics
 
-`lukisan.ssimulacra2` scores two decoded RGB images with
+`lukisan.ssimulacra2` scores two decoded RGB or grayscale images with
 [SSIMULACRA2](https://github.com/awxkee/ssimu2-lite) — the same metric `jixel`
 tunes for when `arbiter="ssimulacra2"`. It is encoder agnostic, so it scores
 any decoded image regardless of format:
@@ -295,11 +295,12 @@ import lukisan
 
 score = lukisan.ssimulacra2(reference, distorted, width, height)  # rgb8
 score = lukisan.ssimulacra2(ref16, dist16, width, height, format="rgb16")  # or rgb_f32
+score = lukisan.ssimulacra2(gray_ref, gray_dist, width, height, format="gray8")  # or gray16, gray_f32
 ```
 
 100 is identical, ~90 visually lossless, ~70 high quality. Both images need
-the same size, at least 8x8 pixels, and three interleaved channels (composite
-alpha first).
+the same size, at least 8x8 pixels, and three interleaved channels or one gray
+channel (composite alpha first).
 
 ## Options at a glance
 

@@ -27,7 +27,7 @@ The package is two encoders, two languages, one Python module.
           yuv.rs              YuvDescriptor and validation
           gambaran.rs         optional gambaran_dasar Raster/Picture adapter
           optimize.rs         oxipng PNG optimizer and JPEG re-exports
-          metrics.rs          ssimulacra2 over decoded RGB
+          metrics.rs          ssimulacra2 over decoded RGB or gray
       lukisan-python/         thin pyo3 extension exposing the `lukisan` Python package
         src/                  dict/buffer parsing delegating to `lukisan`
         src-maturin/lukisan/  the Python package (dataclasses, enums, stubs)
@@ -155,7 +155,7 @@ thin PyO3 layer that maps Python buffers and option dicts into `lukisan` calls.
 | `jhm17/` | jhm17 formats, config and encode |
 | `maroontree/` | AVIF config and encode |
 | `libaom/` | libaom AVIF config and encode |
-| `metrics.rs` | `ssimulacra2` over two decoded RGB buffers |
+| `metrics.rs` | `ssimulacra2` over two decoded RGB or gray buffers |
 | `jpegli/` | formats, config, encode, version |
 
 Everything the native module accepts is a dict plus explicit width and height. That

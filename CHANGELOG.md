@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Grayscale `ssimulacra2`:** `format="gray8"`, `"gray16"` and `"gray_f32"` score single-channel
+  images directly, roughly 3-4 times faster than repeating the channel into RGB. Rust callers use
+  `ssimulacra2_gray`.
+
 ### Changed
 
 - **TIFF writer:** TIFF encoding is now written in-tree instead of through `image-tiff`,

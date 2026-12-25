@@ -87,7 +87,8 @@ these are direct instructions from the maintainer. follow them literally.
 - `crates/lukisan-python/src/gambaran.rs`: reads a `gambaran.Image` through
   `gambaran-dasar` (`features = ["python"]`); the python side is `lukisan/gambaran.py`.
 - `crates/lukisan/src/metrics.rs`: `ssimulacra2` over decoded RGB via
-  `ssimu2-lite`; encoder agnostic.
+  `ssimu2-lite`; encoder agnostic. `metrics/gray.rs` is our own single-channel
+  scorer (Y plane only) and must stay on the same scale.
 - `crates/lukisan/src/optimize.rs`: `optimize_png` through oxipng (workspace
   dependency, no CLI features); returns the original bytes when it cannot
   shrink the file.
@@ -241,7 +242,7 @@ cd crates/lukisan-python
   unsafe block, so a global `+fma` fails to compile with E0133 on linux and
   windows (it only builds on arm64 hosts, which is why local mac builds hide
   it). drop it from the flags, not the dependency.
-- metrics: both images need the same size, at least 8x8, and three channels.
+- metrics: both images need the same size, at least 8x8, and three channels or one gray channel.
   `ssimulacra2` returns 100 for identical images; never clip or round it before
   comparing thresholds.
 - jhm17 takes 8-bit buffers only and dimensions up to 65535; its `quality` is

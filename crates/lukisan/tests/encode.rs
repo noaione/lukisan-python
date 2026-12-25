@@ -5,8 +5,8 @@ use lukisan::{
     encode_jpeg, encode_jxl, encode_libaom, encode_maroontree, encode_png, encode_tiff,
     encode_webp, estimate_avif_quality, estimate_avif_quality_file, estimate_jpeg_quality,
     estimate_jpeg_quality_file, estimate_webp_quantizers, estimate_webp_quantizers_file, jhm17,
-    jpegli, jxl, libaom, maroontree, optimize_jpeg, optimize_png, png, ssimulacra2, tiff,
-    transcode_jpeg_lossless, webp,
+    jpegli, jxl, libaom, maroontree, optimize_jpeg, optimize_png, png, ssimulacra2,
+    ssimulacra2_gray, tiff, transcode_jpeg_lossless, webp,
 };
 
 fn rgb8(width: usize, height: usize) -> Vec<u8> {
@@ -178,6 +178,20 @@ fn tiff_accepts_signed_and_32bit_and_float_samples() {
         encode_tiff(&f32_data, w, h, &with_predictor),
         Err(Error::InvalidInput(_))
     ));
+}
+
+#[test]
+fn gray_ssimulacra2_matches_repeated_rgb() {
+    let repeat = |gray: &[u8]| -> Vec<u8> { gray.iter().flat_map(|&v| [v; 3]).collect() };
+    // Every scale count, and widths around the 16-sample blocks.
+    for (w, h) in [(8, 8), (9, 17), (31, 33), (48, 65), (129, 100), (300, 257)] {
+        let gray: Vec<u8> = (0..w * h).map(|i| (i % w * 3 + i / w * 5) as u8).collect();
+        let distorted: Vec<u8> = gray.iter().map(|v| v / 32 * 32).collect();
+        let score = ssimulacra2_gray(&gray, &distorted, w, h).expect("gray");
+        let rgb = ssimulacra2(&repeat(&gray), &repeat(&distorted), w, h).expect("rgb");
+        assert!((score - rgb).abs() < 0.05, "{w}x{h}: {score} vs {rgb}");
+        assert_eq!(ssimulacra2_gray(&gray, &gray, w, h).expect("same"), 100.0);
+    }
 }
 
 #[test]

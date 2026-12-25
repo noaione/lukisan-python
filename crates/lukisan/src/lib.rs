@@ -47,7 +47,7 @@ pub use libaom::{
     estimate_quality_file as estimate_avif_quality_file,
 };
 pub use maroontree::encode as encode_maroontree;
-pub use metrics::{MetricFormat, ssimulacra2};
+pub use metrics::{MetricFormat, ssimulacra2, ssimulacra2_gray};
 pub use optimize::{
     JpegOptimizeOptions, PngDeflate, PngFilterStrategy, PngOptimizeOptions, PngStripChunks,
     optimize_png,

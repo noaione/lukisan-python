@@ -1,6 +1,6 @@
 # Metrics
 
-`lukisan.ssimulacra2` scores how close two decoded RGB images are, using the
+`lukisan.ssimulacra2` scores how close two decoded RGB or grayscale images are, using the
 SSIMULACRA2 metric from [ssimu2-lite](https://github.com/awxkee/ssimu2-lite) - the
 same metric jixel tunes for when `arbiter="ssimulacra2"`.
 
@@ -27,16 +27,30 @@ lukisan.ssimulacra2(reference, distorted, width, height, *, format="rgb8") -> fl
 
 | Parameter | Meaning |
 | --- | --- |
-| `reference` | original image, interleaved RGB |
+| `reference` | original image, interleaved RGB or single-channel gray |
 | `distorted` | image to score |
 | `width`, `height` | dimensions of both images |
-| `format` | `rgb8` (default), `rgb16` or `rgb_f32` |
+| `format` | `rgb8` (default), `rgb16`, `rgb_f32`, `gray8`, `gray16` or `gray_f32` |
 
-Both buffers follow the usual contract: flat, row-major, three channels, C
-contiguous, `width * height * 3` samples. `bytes` works for `rgb8`, while
-`rgb16` and `rgb_f32` need an `array("H")`/`array("f")` or the matching NumPy
-dtype. The metric needs at least 8x8 pixels and both images must have the same
-size; alpha is not accepted, composite it first.
+Both buffers follow the usual contract: flat, row-major, C contiguous,
+`width * height * 3` samples for RGB or `width * height` for gray. `bytes` works
+for `rgb8` and `gray8`, while the 16-bit and float formats need an
+`array("H")`/`array("f")` or the matching NumPy dtype. The metric
+needs at least 8x8 pixels and both images must have the same size; alpha is not
+accepted, composite it first.
+
+## Grayscale
+
+For grayscale images pass the single channel directly instead of repeating it:
+
+```python
+score = lukisan.ssimulacra2(gray_reference, gray_distorted, width, height, format="gray8")
+```
+
+The gray formats use lukisan's own scorer. With equal channels only the luma plane
+can differ, so it skips the other two and is roughly 3-4 times faster than the
+RGB path. The scale is the same. It also rounds less, so near 100 the score can differ
+from the RGB one by a few tenths; use one path consistently when comparing.
 
 ## Example
 
