@@ -56,41 +56,50 @@ type Lane = [f32; LANES];
 /// then the unfiltered `a` and `b`.
 type Block = [Lane; 6];
 
-/// Linear light and Y for every code value of an integer format.
-pub(super) struct Tables {
-    linear: Vec<f32>,
-    luma: Vec<f32>,
+/// Linear light and Y for every code value of an integer format. The length is in
+/// the type so that indexing by a full-range sample needs no bounds check.
+pub(super) struct Tables<const N: usize> {
+    linear: Box<[f32; N]>,
+    luma: Box<[f32; N]>,
 }
 
-impl Tables {
-    fn new(max: u16) -> Self {
-        let linear: Vec<f32> = (0..=max)
-            .map(|v| srgb_to_linear(f32::from(v) / f32::from(max)))
+impl<const N: usize> Tables<N> {
+    fn new() -> Self {
+        let linear: Vec<f32> = (0..N)
+            .map(|v| srgb_to_linear(v as f32 / (N - 1) as f32))
             .collect();
         let luma = linear.iter().map(|&v| luma(v)).collect();
-        Self { linear, luma }
+        let fixed = |table: Vec<f32>| table.try_into().expect("one entry per code value");
+        Self {
+            linear: fixed(linear),
+            luma: fixed(luma),
+        }
     }
+}
 
+impl Tables<256> {
     pub(super) fn u8() -> &'static Self {
-        static TABLES: OnceLock<Tables> = OnceLock::new();
-        TABLES.get_or_init(|| Self::new(u16::from(u8::MAX)))
+        static TABLES: OnceLock<Tables<256>> = OnceLock::new();
+        TABLES.get_or_init(Self::new)
     }
+}
 
+impl Tables<65536> {
     pub(super) fn u16() -> &'static Self {
-        static TABLES: OnceLock<Tables> = OnceLock::new();
-        TABLES.get_or_init(|| Self::new(u16::MAX))
+        static TABLES: OnceLock<Tables<65536>> = OnceLock::new();
+        TABLES.get_or_init(Self::new)
     }
 }
 
 /// Scores integer samples. The finest scale reads Y straight from the table, so
 /// linear planes only exist from half resolution down.
-pub(super) fn score_integer<T: Copy + Into<usize>>(
+pub(super) fn score_integer<T: Copy + Into<usize>, const N: usize>(
     images: [&[T]; 2],
     width: usize,
     height: usize,
-    tables: &Tables,
+    tables: &Tables<N>,
 ) -> f64 {
-    let map_row = |table: &[f32], image: &[T], y: usize, out: &mut [f32]| {
+    let map_row = |table: &[f32; N], image: &[T], y: usize, out: &mut [f32]| {
         for (out, &v) in out.iter_mut().zip(&image[y * width..][..width]) {
             *out = table[v.into()];
         }
