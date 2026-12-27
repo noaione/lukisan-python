@@ -84,7 +84,7 @@ brotli = "9.1.6"
 thiserror = "2.0.24"
 
 # Build tools
-cc = "1.15.0"
+cc = "1.16.0"
 cmake = "0.1.58"
 
 [profile.release]
