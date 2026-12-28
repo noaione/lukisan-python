@@ -40,7 +40,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Build
 
-- **JXL**: Bump `jixel` to 0.5.17
+- **JXL**: Bump `jixel` to 0.6.0
+- **JPEG**: Bump `jhm17` to 0.1.2
+- **AVIF**: Bump `maroontree` to 0.1.19
+- Re-pin `gambaran-dasar`.
+- Bump `flate2` to 1.2.0.
 
 ## [0.0.8] - 2026-12-17
 

@@ -24,7 +24,7 @@ pyo3 = { version = "0.30.1", features = ["abi3-py312", "abi3t-py315"] }
 
 ## Images & codecs
 # JXL
-jixel = { version = "0.5.17", default-features = false, features = [
+jixel = { version = "0.6.0", default-features = false, features = [
     "avx",
     "extraslow",
     "neon",
@@ -33,7 +33,7 @@ jixel = { version = "0.5.17", default-features = false, features = [
 ] }
 
 # JPEG
-jhm17 = { version = "0.1.1", default-features = false, features = [
+jhm17 = { version = "0.1.2", default-features = false, features = [
     "avx2",
     "neon",
     "sse",
@@ -56,7 +56,7 @@ weezl = { version = "0.2.1", default-features = false, features = ["std"] }
 libwebp-sys = { version = "0.14.5", features = ["avx2", "neon", "sse41"] }
 
 # AVIF
-maroontree = { version = "0.1.18", default-features = false, features = [
+maroontree = { version = "0.1.19", default-features = false, features = [
     "avx",
     "neon",
 ] }
