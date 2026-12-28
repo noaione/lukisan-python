@@ -129,6 +129,7 @@ pub struct PngOptions {
     pub bit_depth: u8,
     pub compression: Option<u8>,
     pub ultra_fast: bool,
+    pub pack_gray: bool,
     pub filter: Option<PngFilter>,
     pub palette: Option<Vec<u8>>,
     pub transparency: Option<Vec<u8>>,
@@ -151,6 +152,7 @@ impl Default for PngOptions {
             bit_depth: 8,
             compression: None,
             ultra_fast: false,
+            pack_gray: false,
             filter: None,
             palette: None,
             transparency: None,
@@ -199,6 +201,14 @@ impl PngOptions {
     #[must_use]
     pub fn with_ultra_fast(mut self, ultra_fast: bool) -> Self {
         self.ultra_fast = ultra_fast;
+        self
+    }
+
+    /// Pack 8-bit grayscale buffers with at most 16 distinct shades into native 1/2/4-bit
+    /// grayscale (when all shades are exact uniform levels) or luminance-sorted indexed PNG.
+    #[must_use]
+    pub fn with_pack_gray(mut self, pack_gray: bool) -> Self {
+        self.pack_gray = pack_gray;
         self
     }
 
@@ -290,6 +300,7 @@ fn check_range<T: Copy + Into<u32>>(pixels: &[T], limit: u32) -> Result<()> {
 pub struct PngEncoder {
     color_type: ColorType,
     bit_depth: u8,
+    pack_gray: bool,
     compression: DeflateCompression,
     filter: Option<Filter>,
     palette: Option<Vec<u8>>,
@@ -408,6 +419,7 @@ impl PngEncoder {
         Ok(Self {
             color_type,
             bit_depth,
+            pack_gray: options.pack_gray,
             compression,
             filter,
             palette: options.palette,
@@ -501,6 +513,23 @@ impl PngEncoder {
         if limit < 255 {
             check_range(pixels, limit)?;
         }
+        if self.pack_gray
+            && self.color_type == ColorType::Grayscale
+            && self.bit_depth == 8
+            && self.transparency.is_none()
+            && let Some(packed) = pack_gray_8bit(pixels, width, height)
+        {
+            return self
+                .write_with(
+                    Cow::Owned(packed.bytes),
+                    width as u32,
+                    height as u32,
+                    packed.color_type,
+                    packed.bit_depth,
+                    packed.palette.as_deref(),
+                )
+                .map_err(|error| Error::Png(error.to_string()));
+        }
         let bytes: Cow<'_, [u8]> = if self.bit_depth < 8 {
             Cow::Owned(self.pack(pixels, width))
         } else {
@@ -575,9 +604,28 @@ impl PngEncoder {
         width: u32,
         height: u32,
     ) -> std::result::Result<Vec<u8>, EncodingError> {
+        self.write_with(
+            bytes,
+            width,
+            height,
+            self.color_type,
+            self.bit_depth,
+            self.palette.as_deref(),
+        )
+    }
+
+    fn write_with(
+        &self,
+        bytes: Cow<'_, [u8]>,
+        width: u32,
+        height: u32,
+        color_type: ColorType,
+        bit_depth: u8,
+        palette: Option<&[u8]>,
+    ) -> std::result::Result<Vec<u8>, EncodingError> {
         let mut info = Info::with_size(width, height);
-        info.color_type = self.color_type;
-        info.bit_depth = match self.bit_depth {
+        info.color_type = color_type;
+        info.bit_depth = match bit_depth {
             1 => BitDepth::One,
             2 => BitDepth::Two,
             4 => BitDepth::Four,
@@ -592,8 +640,8 @@ impl PngEncoder {
         if let Some(filter) = self.filter {
             encoder.set_filter(filter);
         }
-        if let Some(palette) = &self.palette {
-            encoder.set_palette(palette.as_slice());
+        if let Some(palette) = palette {
+            encoder.set_palette(palette);
         }
         if let Some(alpha) = &self.transparency {
             encoder.set_trns(alpha.as_slice());
@@ -623,8 +671,8 @@ impl PngEncoder {
         }
         let mut writer = encoder.write_header()?;
         // `png` writes none of these chunks itself, and all must precede IDAT.
-        if matches!(self.bit_depth, 10 | 12) {
-            let sbit = vec![self.bit_depth; self.color_type.samples()];
+        if matches!(bit_depth, 10 | 12) {
+            let sbit = vec![bit_depth; color_type.samples()];
             writer.write_chunk(png::chunk::sBIT, &sbit)?;
         }
         if let Some(cicp) = self.cicp {
@@ -636,11 +684,144 @@ impl PngEncoder {
         self.write_text(&mut writer)?;
         writer.write_image_data(&bytes)?;
         writer.finish()?;
-        if self.cicp.is_some() && self.palette.is_some() {
+        if self.cicp.is_some() && palette.is_some() {
             move_cicp_first(&mut output);
         }
         Ok(output)
     }
+}
+
+struct PackedGray {
+    color_type: ColorType,
+    bit_depth: u8,
+    palette: Option<Vec<u8>>,
+    bytes: Vec<u8>,
+}
+
+/// Losslessly packs an 8-bit grayscale buffer with `<= 16` distinct shades into a 1/2/4-bit
+/// native grayscale PNG (when all shades are exact uniform multiples) or a luminance-sorted
+/// indexed `PLTE` PNG.
+fn pack_gray_8bit(pixels: &[u8], width: usize, height: usize) -> Option<PackedGray> {
+    let mut present = [false; 256];
+    for &value in pixels {
+        present[usize::from(value)] = true;
+    }
+
+    let mut shades = [0u8; 16];
+    let mut unique = 0usize;
+    for (value, &seen) in present.iter().enumerate() {
+        if seen {
+            if unique == 16 {
+                return None;
+            }
+            shades[unique] = value as u8;
+            unique += 1;
+        }
+    }
+    let shades = &shades[..unique];
+    let (bit_depth, step): (u8, u8) = match unique {
+        0..=2 => (1, 255),
+        3..=4 => (2, 85),
+        5..=16 => (4, 17),
+        _ => unreachable!(),
+    };
+
+    let mut map = [0u8; 256];
+    if shades.iter().all(|&value| value.is_multiple_of(step)) {
+        for &value in shades {
+            map[usize::from(value)] = value / step;
+        }
+        let bytes = pack_mapped(pixels, width, height, bit_depth, &map);
+        Some(PackedGray {
+            color_type: ColorType::Grayscale,
+            bit_depth,
+            palette: None,
+            bytes,
+        })
+    } else {
+        let mut palette = Vec::with_capacity(unique * 3);
+        for (index, &value) in shades.iter().enumerate() {
+            map[usize::from(value)] = index as u8;
+            palette.extend_from_slice(&[value, value, value]);
+        }
+        let bytes = pack_mapped(pixels, width, height, bit_depth, &map);
+        Some(PackedGray {
+            color_type: ColorType::Indexed,
+            bit_depth,
+            palette: Some(palette),
+            bytes,
+        })
+    }
+}
+
+fn pack_mapped(
+    pixels: &[u8],
+    width: usize,
+    height: usize,
+    bit_depth: u8,
+    map: &[u8; 256],
+) -> Vec<u8> {
+    let per_byte = 8 / usize::from(bit_depth);
+    let mut out = Vec::with_capacity(width.div_ceil(per_byte) * height);
+    match bit_depth {
+        4 => {
+            for row in pixels.chunks_exact(width) {
+                let (pairs, rest) = row.as_chunks::<2>();
+                for &[a, b] in pairs {
+                    out.push((map[usize::from(a)] << 4) | map[usize::from(b)]);
+                }
+                if let &[a] = rest {
+                    out.push(map[usize::from(a)] << 4);
+                }
+            }
+        }
+        2 => {
+            for row in pixels.chunks_exact(width) {
+                let (quads, rest) = row.as_chunks::<4>();
+                for &[a, b, c, d] in quads {
+                    out.push(
+                        (map[usize::from(a)] << 6)
+                            | (map[usize::from(b)] << 4)
+                            | (map[usize::from(c)] << 2)
+                            | map[usize::from(d)],
+                    );
+                }
+                if !rest.is_empty() {
+                    let mut byte = 0u8;
+                    for (index, &sample) in rest.iter().enumerate() {
+                        byte |= map[usize::from(sample)] << (6 - 2 * index);
+                    }
+                    out.push(byte);
+                }
+            }
+        }
+        1 => {
+            for row in pixels.chunks_exact(width) {
+                let (octs, rest) = row.as_chunks::<8>();
+                for &[a, b, c, d, e, f, g, h] in octs {
+                    out.push(
+                        (map[usize::from(a)] << 7)
+                            | (map[usize::from(b)] << 6)
+                            | (map[usize::from(c)] << 5)
+                            | (map[usize::from(d)] << 4)
+                            | (map[usize::from(e)] << 3)
+                            | (map[usize::from(f)] << 2)
+                            | (map[usize::from(g)] << 1)
+                            | map[usize::from(h)],
+                    );
+                }
+                if !rest.is_empty() {
+                    let mut byte = 0u8;
+                    for (index, &sample) in rest.iter().enumerate() {
+                        byte |= map[usize::from(sample)] << (7 - index);
+                    }
+                    out.push(byte);
+                }
+            }
+        }
+        _ => unreachable!("pack_mapped only handles 1, 2, or 4 bits"),
+    }
+    out
 }
 
 /// cICP must precede PLTE, which `png` writes inside the header, so the chunk

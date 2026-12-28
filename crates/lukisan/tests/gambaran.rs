@@ -252,3 +252,20 @@ fn hdr_cicp_tag_is_carried_or_refused() {
     let with_icc = hdr.with_icc_profile(b"profile");
     assert!(encode_webp(with_icc, &webp::WebpOptions::default()).is_ok());
 }
+
+#[test]
+fn gambaran_png_pack_gray_packs_few_shades() {
+    let shades = [0u8, 19, 134, 255];
+    let raster = Raster {
+        width: 13,
+        height: 5,
+        channels: 1,
+        bit_depth: 8,
+        float: false,
+        signed: false,
+        data: (0..65).map(|i| shades[i % shades.len()]).collect(),
+    };
+    let out = encode_png(&raster, &png::PngOptions::default().with_pack_gray(true))
+        .expect("packed gray raster");
+    assert_eq!(&out[24..26], &[2, 3]); // 2-bit indexed PLTE
+}

@@ -11,6 +11,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Grayscale `ssimulacra2`:** `format="gray8"`, `"gray16"` and `"gray_f32"` score single-channel
   images directly, roughly 3-4 times faster than repeating the channel into RGB. Rust callers use
   `ssimulacra2_gray`.
+- **Sub-byte grayscale PNG packing (`pack_gray`):** `PngOptions(pack_gray=True)` (and
+  `PngOptions::with_pack_gray(true)` in Rust) losslessly packs 8-bit `gray` buffers with at most 16
+  distinct shades into native 1/2/4-bit grayscale PNG when all shades are exact uniform levels, or a
+  luminance-sorted 1/2/4-bit indexed (`PLTE`) PNG otherwise.
 
 ### Changed
 

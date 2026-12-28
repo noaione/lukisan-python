@@ -33,6 +33,8 @@ class PngOptions:
     """Deflate level, 0 to 9, default 6; 0 stores the pixels without filtering."""
     ultra_fast: bool | None = None
     """Use the much faster fdeflate coder instead of a deflate level."""
+    pack_gray: bool | None = None
+    """Pack 8-bit gray images with at most 16 shades into 1/2/4-bit gray or indexed PNG."""
     filter: PngFilter | str | None = None
     """Row filter; the default is "adaptive", or "up" with ultra_fast."""
     palette: bytes | None = None

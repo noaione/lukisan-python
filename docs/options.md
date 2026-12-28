@@ -520,6 +520,7 @@ lukisan.encode_png(pixels, width, height, lukisan.PngOptions(compression=9))
 | `bit_depth` | int | `8` | 8, 10, 12 or 16; gray also 1, 2, 4; indexed 1, 2, 4, 8; 10 and 12 are stored as 16-bit with an `sBIT` chunk |
 | `compression` | int | `6` | 0..=9; 0 stores without filtering |
 | `ultra_fast` | bool | `False` | fdeflate instead of a level; much faster, larger files |
+| `pack_gray` | bool | `False` | pack 8-bit `gray` with `<= 16` shades into 1/2/4-bit gray (when uniform) or luminance-sorted `indexed` PNG |
 | `filter` | str | `"adaptive"` | `none`, `sub`, `up`, `avg`, `paeth`, `adaptive`, `min_entropy`; `up` with `ultra_fast` |
 | `palette` | bytes | none | RGB triples, required for `indexed` |
 | `transparency` | bytes | none | alpha of the first palette entries |

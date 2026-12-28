@@ -333,3 +333,63 @@ fn rejects_invalid_options_and_lengths() {
         Err(Error::InvalidInput(_))
     ));
 }
+
+#[test]
+fn png_pack_gray_uses_native_depth_or_luminance_sorted_palette() {
+    let (w, h) = (13, 5);
+    let make =
+        |shades: &[u8]| -> Vec<u8> { (0..w * h).map(|i| shades[i % shades.len()]).collect() };
+
+    // Exact uniform shades stay Grayscale (colour type 0) at 1, 2, and 4 bits.
+    for (shades, expected_depth) in [
+        (vec![0u8, 255], 1u8),
+        (vec![0u8, 85, 170, 255], 2u8),
+        ((0u8..16).map(|i| i * 17).collect::<Vec<_>>(), 4u8),
+    ] {
+        let pixels = make(&shades);
+        let opts = png::PngOptions::new(png::PngFormat::Gray).with_pack_gray(true);
+        let out = encode_png(&pixels, w, h, &opts).expect("packed uniform gray");
+        assert_eq!(&out[24..26], &[expected_depth, 0]);
+        assert!(!out.windows(4).any(|chunk| chunk == b"PLTE"));
+    }
+
+    // Non-uniform shades (like Lloyd-Max centroids) become Indexed (colour type 3) with a
+    // luminance-sorted PLTE chunk at 1, 2, or 4 bits.
+    for (shades, expected_depth) in [
+        (vec![200u8, 12], 1u8),
+        (vec![240u8, 15, 90, 180], 2u8),
+        ((0u8..10).map(|i| i * 23 + 7).collect::<Vec<_>>(), 4u8),
+    ] {
+        let pixels = make(&shades);
+        let opts = png::PngOptions::new(png::PngFormat::Gray)
+            .with_pack_gray(true)
+            .with_color(png::PngColor::Srgb);
+        let out = encode_png(&pixels, w, h, &opts).expect("packed indexed gray");
+        assert_eq!(&out[24..26], &[expected_depth, 3]);
+        let cicp_pos = out.windows(4).position(|c| c == b"cICP").expect("cICP");
+        let plte_pos = out.windows(4).position(|c| c == b"PLTE").expect("PLTE");
+        assert!(cicp_pos < plte_pos);
+        // PLTE entries are sorted ascending by shade.
+        let mut sorted = shades.clone();
+        sorted.sort_unstable();
+        let plte_len = u32::from_be_bytes(out[plte_pos - 4..plte_pos].try_into().unwrap()) as usize;
+        assert_eq!(plte_len, sorted.len() * 3);
+        let expected_plte: Vec<u8> = sorted.iter().flat_map(|&v| [v, v, v]).collect();
+        assert_eq!(&out[plte_pos + 4..plte_pos + 4 + plte_len], &expected_plte);
+    }
+
+    // More than 16 distinct shades stay 8-bit Grayscale.
+    let many = make(&(0u8..17).map(|i| i * 15).collect::<Vec<_>>());
+    let opts = png::PngOptions::new(png::PngFormat::Gray).with_pack_gray(true);
+    let out = encode_png(&many, w, h, &opts).expect("8-bit gray");
+    assert_eq!(&out[24..26], &[8, 0]);
+
+    // Transparent colour key keeps 8-bit Grayscale so tRNS stays exact.
+    let two = make(&[0, 255]);
+    let opts = png::PngOptions {
+        transparent_color: Some(png::TransparentColor::Gray(255)),
+        ..png::PngOptions::new(png::PngFormat::Gray).with_pack_gray(true)
+    };
+    let out = encode_png(&two, w, h, &opts).expect("transparent gray");
+    assert_eq!(&out[24..26], &[8, 0]);
+}

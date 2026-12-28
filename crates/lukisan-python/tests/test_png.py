@@ -196,3 +196,22 @@ def test_errors() -> None:
         lukisan.encode_png(array("H", [1024]), 1, 1, format="gray", bit_depth=10)
     with pytest.raises(ValueError, match="non-zero"):
         lukisan.encode_png(b"", 0, 1)
+
+
+@pytest.mark.parametrize(
+    ("shades", "expected_depth", "expected_color_type"),
+    [
+        ([0, 255], 1, 0),
+        ([0, 85, 170, 255], 2, 0),
+        ([i * 17 for i in range(16)], 4, 0),
+        ([12, 240], 1, 3),
+        ([0, 42, 130, 255], 2, 3),
+        ([i * 15 + 3 for i in range(12)], 4, 3),
+        ([i * 14 for i in range(17)], 8, 0),
+    ],
+)
+def test_pack_gray_roundtrip(shades: list[int], expected_depth: int, expected_color_type: int) -> None:
+    data = bytes(shades[i % len(shades)] for i in range(13 * 7))
+    out = lukisan.encode_png(data, 13, 7, format="gray", pack_gray=True)
+    assert (out[24], out[25]) == (expected_depth, expected_color_type)
+    assert decode(out).convert("L").tobytes() == data
