@@ -43,9 +43,9 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "bitflags"
-version = "2.13.2"
+version = "2.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
 
 [[package]]
 name = "brotli"
@@ -195,7 +195,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 [[package]]
 name = "gambaran-dasar"
 version = "0.0.3"
-source = "git+https://github.com/noaione/gambaran-python.git#6e554a5757f5cdff8be019ccbec49dd742a25763"
+source = "git+https://github.com/noaione/gambaran-python.git#d6260bb8a93b64fc1da9e4078d56b1c1b765606d"
 dependencies = [
  "pyo3",
  "thiserror",
@@ -259,9 +259,9 @@ dependencies = [
 
 [[package]]
 name = "jixel"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f30d8fe123851c4db008f3d33858babb37a672f2de57796cfc1136df351906a4"
+checksum = "180225e1db9c53edf30fa50dc380a3a63430a7c995686ee46622f40567ccad70"
 dependencies = [
  "cvvdp-lite",
  "msssim-lite",
@@ -377,9 +377,9 @@ dependencies = [
 
 [[package]]
 name = "maroontree"
-version = "0.1.19"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21a3a8d8d3acc78f544630dade3d7e57ccc1a7d5dae15a62126e4e48fcde125d"
+checksum = "60241c032511af65ddbb4f4c244a5f4e659cd6e1672caee4ef19bca5230e9eec"
 dependencies = [
  "hashbrown",
 ]
@@ -616,22 +616,23 @@ checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "thiserror"
-version = "2.0.26"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eed097e7ea265c0cc610729d5a2542355ca5767d9611d32047dd348bb81eb622"
+checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.26"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9123361536d497a5b4cf8fec9ff0206aeeb0279cf109811f238a64a956fa8e16"
+checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+ "unicode-ident",
 ]
 
 [[package]]
