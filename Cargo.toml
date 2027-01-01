@@ -81,10 +81,10 @@ ssimu2-lite = { version = "0.1.4", default-features = false, features = [
 brotli = "9.1.6"
 
 # Error handling
-thiserror = "2.0.28"
+thiserror = "2.0.31"
 
 # Build tools
-cc = "1.16.0"
+cc = "1.17.0"
 cmake = "0.1.58"
 
 [profile.release]
